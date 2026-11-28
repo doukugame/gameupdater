@@ -1,5 +1,5 @@
 1.0.0.6
-修复了一下BUG
+修复了一些BUG
 https://wwbqn.lanzouw.com/b0fqp7qoj
 fmvf
 摄影工具箱
