@@ -1,0 +1,1236 @@
+<!--
+================================================================================
+  街霸6 · 群内单挑排行榜（共享版）      —— 单文件版 index.html
+  技术：HTML + CSS + 原生 JS（ES Module）+ Firebase Realtime Database
+================================================================================
+
+  ==============================================================================
+  一、先花 3 分钟，把 Firebase 建起来（只需做一次）
+  ==============================================================================
+
+  【第 1 步】注册 / 创建项目
+    1. 打开 https://console.firebase.google.com/
+    2. 用 Google 账号登录（没有就现注册一个，免费）。
+    3. 点「创建项目 / Add project」，项目名随便填，例如 sf6-rank。
+    4. Google Analytics 选「不启用」即可（不影响功能），然后点「创建项目」。
+    5. 等 20 秒左右，项目创建完成，点「继续」。
+
+  【第 2 步】开通 Realtime Database（实时数据库）
+    1. 左侧菜单 →「构建 / Build」→「Realtime Database」。
+    2. 点「创建数据库 / Create Database」。
+    3. 位置选「asia-southeast1（新加坡）」，国内访问相对快。
+    4. 安全规则先选「以测试模式开始 / Start in test mode」，点「启用」。
+       （测试模式 30 天后会自动锁定，到时候把第 5 步的规则粘进去就能长期用。）
+    5. 创建完成后，页面上方会显示数据库地址，形如：
+         https://sf6-rank-default-rtdb.asia-southeast1.firebasedatabase.app
+       ★ 这个地址就是下面配置里的 databaseURL，先记下来。
+
+  【第 3 步】拿到 firebaseConfig
+    1. 左上角齿轮 →「项目设置 / Project settings」。
+    2. 拉到最下方「你的应用 / Your apps」，点 Web 图标 </>。
+    3. 应用昵称填 sf6-web（不用勾 Firebase Hosting），点「注册应用」。
+    4. 页面给出 const firebaseConfig = { ... } 代码块，整段复制。
+
+  【第 4 步】替换本文件里的配置
+    在本文件里搜索 "PASTE_API_KEY"，你会看到：
+      const firebaseConfig = {
+        apiKey: "PASTE_API_KEY",
+        authDomain: "PASTE_PROJECT.firebaseapp.com",
+        databaseURL: "https://PASTE_PROJECT-default-rtdb.asia-southeast1.firebasedatabase.app",
+        projectId: "PASTE_PROJECT",
+        storageBucket: "PASTE_PROJECT.firebasestorage.app",
+        messagingSenderId: "PASTE_SENDER_ID",
+        appId: "PASTE_APP_ID"
+      };
+    把整段替换成第 3 步复制的内容即可（字段名保持原样）。
+    ★ 最容易出错的两点：
+      · databaseURL 不能漏！新项目给的配置有时不含这一项，需要手动补上
+        （就是第 2 步那个 https://xxx.firebasedatabase.app 地址）。
+      · 改完确认 7 个值里再没有 "PASTE" 字样 → 页面会自动从「演示模式」切到「云端同步」。
+    没替换之前，页面会运行在「演示模式」：功能全部可用，但数据只存这台电脑的
+    浏览器里，不会同步给群友，顶部会有黄色提示条。
+
+  【第 5 步】设置数据库安全规则（必须）
+    Realtime Database →「规则 / Rules」→ 清空 → 粘贴下面这段 →「发布」：
+
+      {
+        "rules": {
+          "players": {
+            ".read": true,
+            ".write": true,
+            "$pid": {
+              ".validate": "newData.hasChildren(['id','name','score']) && newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 20 && newData.child('score').isNumber() && newData.child('score').val() >= 0 && newData.child('score').val() <= 9999"
+            }
+          }
+        }
+      }
+
+    ⚠️ 这套规则 = 任何知道数据库地址的人都能写（包括 curl）。原因见下面第三节。
+
+  【第 6 步】打开网页
+    本项目用了 ES Module + Firebase，必须用 http(s) 打开，双击文件（file://）会失败：
+      · 本地预览：在文件所在目录执行
+            python -m http.server 8080
+        然后浏览器打开 http://localhost:8080
+      · 或 npx serve .
+      · 正式发布：把 index.html 丢到 GitHub Pages / Vercel / Netlify /
+        Firebase Hosting 任意一个静态托管，得到一个网址，发群里即可。
+    Firebase 默认就允许 localhost，不需要再配授权域名。
+
+  ==============================================================================
+  二、这个网页怎么用
+  ==============================================================================
+    · 打开网页 → 全屏登录框 → 选「访客登录」（无需密码）→ 只读排行榜。
+    · 选「管理员登录」→ 输入密码 admin888 → 可以添加玩家、+1 / -1 / 删除。
+    · 所有人看到的都是同一份云端数据（onValue 实时监听，谁改谁刷新）。
+    · 底部「📋 一键复制排行榜发群」→ 生成群公告文本并复制到剪贴板。
+    · 排行榜按分数从高到低实时排序，前三名金 / 银 / 铜边框 + 🥇🥈🥉。
+    · 分数最低 0，扣到 0 就不会再扣（客户端 + 数据库规则双重限制）。
+
+  ==============================================================================
+  三、⚠️ 关于「防止未登录用户篡改数据」——请务必读完
+  ==============================================================================
+    你选择的是「纯前端密码」方案，我必须如实告诉你它的边界：
+
+      · 密码 admin888 写死在 JS 常量 ADMIN_PASSWORD 里，F12 查看源码就能看到。
+      · 浏览器控制台里改几个变量就能绕过所有前端判断。
+      · Firebase Realtime Database 本身是公开 HTTP 接口，攻击者连网页都不用打开，
+        直接 curl -X PUT https://xxx.firebaseio.com/players.json 就能改分——
+        只要规则允许写（第 5 步就是允许的）。
+
+    所以本文件里做的这些，只能挡手滑和好奇，挡不住有心的：
+      ✔ 所有函数都关在 script 模块作用域里，不挂到 window；
+      ✔ 每次写云端前，用私有变量二次校验当前身份，而不是只看 DOM 上有没有按钮；
+      ✔ 访客模式下按钮节点根本不生成（不是 CSS 隐藏）；
+      ✔ 数据库规则强制 name 1~20 字、score 为数字且 0~9999。
+
+    真要做到「控制台/curl 都改不了」，必须让服务端来认证。升级方法见第四节，
+    大约 20 分钟，不需要改任何界面。
+
+  ==============================================================================
+  四、（可选）升级到真正防篡改：Firebase 认证 + 规则
+  ==============================================================================
+    1. 控制台 →「Authentication」→「登录方式」→ 启用「匿名」和「电子邮件/密码」。
+    2. 「Users」→「添加用户」：邮箱 admin@sf6.local，密码换成你自己的一串（别用 admin888）。
+    3. 复制这个用户的 UID，把数据库规则改成：
+
+         {
+           "rules": {
+             "players": {
+               ".read": true,
+               ".write": "auth != null && auth.uid === '把这行换成管理员UID'",
+               "$pid": {
+                 ".validate": "newData.hasChildren(['id','name','score']) && newData.child('score').isNumber() && newData.child('score').val() >= 0"
+               }
+             }
+           }
+         }
+
+    4. 前端把登录逻辑换成（其余代码不用动）：
+         import { getAuth, signInWithEmailAndPassword } from
+           "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
+         const auth = getAuth(app);
+         await signInWithEmailAndPassword(auth, 'admin@sf6.local', 输入的密码);
+       成功即管理员，失败即密码错误；访客可以先 signInAnonymously() 再进只读页面。
+    5. 效果：密码不再出现在源码里，未以管理员登录时任何 set() 都会被服务端
+       拒绝（PERMISSION_DENIED），curl 也一样。
+
+  ==============================================================================
+  五、常见报错
+  ==============================================================================
+    · 页面一直「演示模式」的黄色条 → firebaseConfig 里还有 PASTE 占位符。
+    · 「无法读取云端数据 / permission_denied」→ 第 5 步规则没发布，或数据库没建。
+    · 「Firebase 初始化失败，无法加载 SDK」→ gstatic.com 被网络拦了，换网络 / 挂代理，
+      或把 SDK 下载到本地、把 SDK_BASE 改成相对路径。
+    · 双击 html 打开一片空白 → 必须用 http 打开（见第 6 步）。
+    · 复制按钮没反应 → 非 https/localhost 环境下浏览器禁用剪贴板 API，
+      本文件已内置降级弹窗，手动全选复制即可。
+================================================================================
+-->
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1a1a1a">
+<meta name="color-scheme" content="dark">
+<title>街霸6 · 群内单挑排行榜</title>
+<style>
+  :root{
+    --bg:#1a1a1a;
+    --surface:#232323;
+    --surface-2:#1f1f1f;
+    --line:#313131;
+    --text:#ffffff;
+    --muted:#9b9b9b;
+    --accent:#ff5a1f;
+    --accent-soft:rgba(255,90,31,.16);
+    --gold:#ffd34d;
+    --silver:#cdd6e0;
+    --bronze:#d98b4a;
+    --green:#37c76b;
+    --red:#ff5f5f;
+    --safe-b:env(safe-area-inset-bottom,0px);
+  }
+
+  *,*::before,*::after{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0;
+    background:var(--bg);
+    color:var(--text);
+    font-family:system-ui,-apple-system,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    min-height:100vh;
+    min-height:100dvh;
+    -webkit-font-smoothing:antialiased;
+    overscroll-behavior-y:contain;
+  }
+  [hidden]{display:none !important}
+  button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-action:manipulation}
+  input{font:inherit}
+  ol,ul{margin:0;padding:0;list-style:none}
+  h1,h2,h3,p{margin:0}
+
+  /* ============================ 登录页 ============================ */
+  .login{
+    position:fixed;inset:0;z-index:60;
+    display:flex;align-items:center;justify-content:center;
+    padding:24px 18px calc(24px + var(--safe-b));
+    overflow-y:auto;
+    background:
+      radial-gradient(120% 80% at 50% -20%, rgba(255,90,31,.20), transparent 62%),
+      radial-gradient(80% 60% at 110% 120%, rgba(80,110,255,.10), transparent 60%),
+      var(--bg);
+  }
+  .login__card{
+    width:100%;max-width:382px;
+    background:#212121;
+    border:1px solid #333;
+    border-radius:22px;
+    padding:26px 20px 20px;
+    box-shadow:0 30px 60px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.05);
+    animation:cardIn .35s ease-out both;
+  }
+  @keyframes cardIn{from{opacity:0;transform:translateY(14px) scale(.98)}to{opacity:1;transform:none}}
+
+  .brand{text-align:center;margin-bottom:22px}
+  .brand__k{
+    display:inline-block;font-size:12px;font-weight:800;letter-spacing:2px;
+    color:var(--accent);border:1px solid rgba(255,90,31,.45);
+    background:rgba(255,90,31,.10);
+    border-radius:999px;padding:3px 10px;margin-bottom:12px;
+  }
+  .brand__title{font-size:21px;font-weight:800;letter-spacing:.5px}
+  .brand__sub{margin-top:8px;font-size:13px;color:var(--muted)}
+
+  .seg{
+    display:grid;grid-template-columns:1fr 1fr;gap:6px;
+    background:#1a1a1a;border:1px solid #2e2e2e;border-radius:14px;padding:5px;
+  }
+  .seg button{
+    height:44px;border-radius:10px;font-size:14px;font-weight:700;color:var(--muted);
+    transition:background .18s,color .18s;
+  }
+  .seg button[aria-pressed="true"]{
+    background:linear-gradient(180deg,#ff6a2b,#e84a17);
+    color:#fff;
+    box-shadow:0 6px 16px rgba(255,90,31,.32);
+  }
+
+  .field{margin-top:16px;display:flex;flex-direction:column;gap:8px}
+  .field label{font-size:13px;color:var(--muted)}
+  .field input{
+    height:50px;border-radius:12px;border:1px solid #3a3a3a;background:#161616;
+    color:#fff;padding:0 14px;font-size:16px;outline:none;
+    transition:border-color .15s, box-shadow .15s;
+  }
+  .field input::placeholder{color:#666}
+  .field input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+
+  .login__error{
+    min-height:20px;margin-top:10px;font-size:13px;color:var(--red);
+    text-align:center;line-height:20px;
+  }
+
+  .btn-primary{
+    width:100%;height:52px;margin-top:6px;border-radius:14px;
+    font-size:16px;font-weight:800;letter-spacing:1px;
+    background:linear-gradient(180deg,#ff6a2b,#e2451a);
+    box-shadow:0 10px 24px rgba(255,90,31,.28);
+    transition:transform .12s, filter .12s;
+  }
+  .btn-primary:active{transform:scale(.985);filter:brightness(.95)}
+
+  .login__hint{margin-top:16px;font-size:12px;color:#777;line-height:1.6;text-align:center}
+
+  /* ============================ 顶栏 ============================ */
+  .topbar{
+    position:sticky;top:0;z-index:20;
+    background:rgba(26,26,26,.92);
+    backdrop-filter:blur(12px);
+    -webkit-backdrop-filter:blur(12px);
+    border-bottom:1px solid #262626;
+  }
+  .topbar__inner{
+    max-width:640px;margin:0 auto;
+    padding:12px 16px;
+    display:flex;align-items:center;justify-content:space-between;gap:10px;
+  }
+  .topbar__titles{display:flex;align-items:baseline;gap:8px;min-width:0}
+  .topbar__titles h1{font-size:16px;font-weight:800;white-space:nowrap}
+  .topbar__right{display:flex;align-items:center;gap:8px;flex-shrink:0}
+
+  .badge{
+    display:inline-flex;align-items:center;gap:6px;
+    font-size:12px;font-weight:700;line-height:1;
+    padding:7px 10px;border-radius:999px;white-space:nowrap;
+    border:1px solid #3a3a3a;background:#242424;color:var(--muted);
+  }
+  .badge::before{content:"";width:6px;height:6px;border-radius:50%;background:#666}
+  .badge[data-role="admin"]{
+    color:#ffd9c7;border-color:rgba(255,90,31,.5);background:rgba(255,90,31,.13);
+  }
+  .badge[data-role="admin"]::before{background:var(--accent);box-shadow:0 0 8px var(--accent)}
+
+  .ghost-btn{
+    height:32px;padding:0 10px;border-radius:9px;font-size:12px;color:var(--muted);
+    border:1px solid #333;background:#222;
+  }
+  .ghost-btn:active{background:#2c2c2c}
+
+  /* ============================ 主体 ============================ */
+  .main{
+    max-width:640px;margin:0 auto;
+    padding:14px 16px calc(132px + var(--safe-b));
+  }
+
+  .banner{
+    border-radius:14px;padding:12px 14px;font-size:13px;line-height:1.65;margin-bottom:12px;
+  }
+  .banner--warn{
+    border:1px solid rgba(255,196,0,.32);
+    background:rgba(255,196,0,.07);color:#ffe9a8;
+  }
+  .banner--error{
+    border:1px solid rgba(255,95,95,.4);
+    background:rgba(255,95,95,.09);color:#ffc4c4;
+  }
+  .banner__title{font-weight:800;font-size:13px;margin-bottom:4px;color:#ffd977}
+  .banner__body{color:#d9cfae}
+  .banner__details{margin-top:8px}
+  .banner__details summary{cursor:pointer;color:#ffd977;font-weight:700;font-size:12px}
+  .banner__details ol{margin:8px 0 0 18px;list-style:decimal;font-size:12px;line-height:1.9;color:#cfc6ab}
+  .banner__details p{margin-top:6px;font-size:12px;color:#a99f84}
+
+  .admin{
+    margin-bottom:14px;
+    padding:12px;border-radius:16px;
+    background:var(--surface-2);border:1px solid #2d2d2d;
+  }
+  .add{display:flex;gap:8px}
+  .add input{
+    flex:1;min-width:0;height:46px;border-radius:12px;
+    border:1px solid #3a3a3a;background:#171717;color:#fff;
+    padding:0 14px;font-size:15px;outline:none;
+    transition:border-color .15s, box-shadow .15s;
+  }
+  .add input::placeholder{color:#666}
+  .add input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+  .btn-add{
+    flex-shrink:0;height:46px;padding:0 18px;border-radius:12px;
+    font-size:14px;font-weight:800;
+    background:linear-gradient(180deg,#ff6a2b,#e2451a);
+    box-shadow:0 6px 16px rgba(255,90,31,.24);
+  }
+  .btn-add:active{filter:brightness(.95)}
+
+  .listhead{
+    display:flex;align-items:baseline;justify-content:space-between;
+    margin:2px 2px 10px;
+  }
+  .listhead__title{font-size:13px;font-weight:700;color:#cfcfcf;letter-spacing:.5px}
+  .listhead__count{font-size:12px;color:var(--muted)}
+
+  .sync{
+    text-align:center;font-size:13px;color:var(--muted);padding:26px 0;
+  }
+  .sync::before{
+    content:"";display:inline-block;width:7px;height:7px;border-radius:50%;
+    background:var(--accent);margin-right:8px;vertical-align:1px;
+    animation:pulse 1.1s ease-in-out infinite;
+  }
+  @keyframes pulse{0%,100%{opacity:.25}50%{opacity:1}}
+
+  /* ============================ 排行榜 ============================ */
+  .rank{display:flex;flex-direction:column;gap:10px}
+
+  .row{
+    display:flex;align-items:center;gap:10px;
+    background:var(--surface);
+    border:1px solid #303030;
+    border-radius:15px;
+    padding:12px 13px;
+    transition:transform .15s ease, border-color .2s;
+    animation:rowIn .28s ease-out both;
+  }
+  @keyframes rowIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+  .row--gold{
+    border-color:rgba(255,211,77,.75);
+    background:linear-gradient(180deg,rgba(255,211,77,.13),rgba(255,211,77,.03)),var(--surface);
+    box-shadow:0 0 0 1px rgba(255,211,77,.16), 0 10px 26px rgba(255,211,77,.10);
+  }
+  .row--silver{
+    border-color:rgba(205,214,224,.72);
+    background:linear-gradient(180deg,rgba(205,214,224,.11),rgba(205,214,224,.02)),var(--surface);
+    box-shadow:0 0 0 1px rgba(205,214,224,.14), 0 10px 26px rgba(205,214,224,.07);
+  }
+  .row--bronze{
+    border-color:rgba(217,139,74,.72);
+    background:linear-gradient(180deg,rgba(217,139,74,.12),rgba(217,139,74,.02)),var(--surface);
+    box-shadow:0 0 0 1px rgba(217,139,74,.14), 0 10px 26px rgba(217,139,74,.07);
+  }
+
+  .row__rank{
+    width:30px;flex-shrink:0;text-align:center;
+    font-size:19px;font-weight:800;color:#6f6f6f;line-height:1;
+  }
+  .row__rank--medal{font-size:21px}
+
+  .row__name{
+    flex:1;min-width:0;
+    font-size:16px;font-weight:600;letter-spacing:.3px;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  }
+
+  .row__score{
+    flex-shrink:0;
+    font-size:19px;font-weight:800;font-variant-numeric:tabular-nums;
+    letter-spacing:.5px;
+  }
+  .row__score span{font-size:11px;font-weight:600;color:var(--muted);margin-left:2px}
+  .row--gold .row__score{color:var(--gold)}
+  .row--silver .row__score{color:var(--silver)}
+  .row--bronze .row__score{color:var(--bronze)}
+
+  /* ============================ 管理员操作按钮 ============================ */
+  .row__ctrl{display:flex;align-items:center;gap:6px;flex-shrink:0}
+  .ctrl-btn{
+    min-width:40px;height:34px;padding:0 9px;border-radius:9px;
+    font-size:13px;font-weight:800;line-height:1;
+    border:1px solid transparent;
+    transition:transform .1s, background .15s;
+  }
+  .ctrl-btn:active{transform:scale(.94)}
+  .ctrl-btn[data-act="inc"]{color:#8ef0b0;background:rgba(55,199,107,.14);border-color:rgba(55,199,107,.32)}
+  .ctrl-btn[data-act="dec"]{color:#ffb0b0;background:rgba(255,95,95,.12);border-color:rgba(255,95,95,.28)}
+  .ctrl-btn[data-act="del"]{color:#c98b8b;background:transparent;border-color:rgba(255,95,95,.22);font-weight:700}
+
+  body.is-busy .row__ctrl{opacity:.4;pointer-events:none}
+  body.is-busy .btn-add{opacity:.5;pointer-events:none}
+
+  .empty{
+    text-align:center;padding:44px 16px;
+    border:1px dashed #333;border-radius:16px;color:var(--muted);
+  }
+  .empty p:first-child{font-size:15px;font-weight:700;color:#c9c9c9}
+  .empty__sub{margin-top:8px;font-size:12.5px;color:#7d7d7d}
+
+  /* ============================ 底部复制条 ============================ */
+  .copybar{
+    position:fixed;left:0;right:0;bottom:0;z-index:30;
+    padding:12px 16px calc(12px + var(--safe-b));
+    background:linear-gradient(180deg,rgba(26,26,26,0),rgba(26,26,26,.94) 34%,#1a1a1a 70%);
+    border-top:1px solid #262626;
+  }
+  .copy-btn{
+    display:block;width:100%;max-width:608px;margin:0 auto;
+    height:52px;border-radius:15px;
+    font-size:15.5px;font-weight:800;letter-spacing:.5px;
+    background:linear-gradient(180deg,#ff6a2b,#e2451a);
+    box-shadow:0 12px 26px rgba(255,90,31,.26);
+    transition:transform .12s, filter .12s;
+  }
+  .copy-btn:active{transform:scale(.99);filter:brightness(.95)}
+
+  /* ============================ 提示 / 弹窗 ============================ */
+  .toast{
+    position:fixed;left:50%;z-index:80;
+    bottom:calc(96px + var(--safe-b));
+    transform:translate(-50%,12px);
+    max-width:calc(100% - 48px);
+    padding:11px 18px;border-radius:12px;
+    background:rgba(40,40,40,.97);
+    border:1px solid #454545;
+    color:#fff;font-size:13.5px;font-weight:600;
+    box-shadow:0 12px 30px rgba(0,0,0,.5);
+    opacity:0;pointer-events:none;
+    transition:opacity .2s, transform .2s;
+    text-align:center;
+  }
+  .toast.is-show{opacity:1;transform:translate(-50%,0)}
+
+  .modal{
+    position:fixed;inset:0;z-index:90;
+    display:flex;align-items:center;justify-content:center;
+    padding:20px;background:rgba(0,0,0,.66);
+  }
+  .modal__card{
+    width:100%;max-width:420px;
+    background:#212121;border:1px solid #3a3a3a;border-radius:18px;
+    padding:20px;box-shadow:0 30px 60px rgba(0,0,0,.55);
+  }
+  .modal__card h3{font-size:16px;margin-bottom:6px}
+  .modal__card p{font-size:13px;color:var(--muted);margin-bottom:10px}
+  .modal__card textarea{
+    width:100%;height:190px;resize:none;border-radius:12px;
+    border:1px solid #3a3a3a;background:#161616;color:#fff;
+    padding:12px;font-size:13px;line-height:1.75;outline:none;
+  }
+  .modal__card button{
+    width:100%;height:46px;margin-top:12px;border-radius:12px;
+    background:#2e2e2e;border:1px solid #3f3f3f;font-weight:700;
+  }
+
+  .fatal{
+    position:fixed;inset:0;z-index:100;
+    display:flex;align-items:center;justify-content:center;
+    padding:24px;background:#1a1a1a;
+  }
+  .fatal__card{
+    width:100%;max-width:420px;background:#231a1a;border:1px solid #4a2b2b;
+    border-radius:18px;padding:22px;
+  }
+  .fatal__card h2{font-size:17px;color:#ffb4b4;margin-bottom:10px}
+  .fatal__card pre{
+    margin:0;white-space:pre-wrap;word-break:break-word;
+    font-size:12.5px;line-height:1.7;color:#d8c0c0;font-family:inherit;
+  }
+
+  /* 小屏：行内元素收紧，保证名字、分数、加减分按钮能挤在同一行 */
+  @media (max-width:400px){
+    .row{gap:8px;padding:11px 10px}
+    .row__rank{width:24px;font-size:17px}
+    .row__rank--medal{font-size:19px}
+    .row__name{font-size:15px}
+    .row__score{font-size:17px}
+    .row__ctrl{gap:5px}
+    .ctrl-btn{min-width:34px;height:32px;padding:0 6px;font-size:12.5px;border-radius:8px}
+  }
+  /* 超窄屏：压缩顶栏，避免身份徽标被挤出屏幕 */
+  @media (max-width:360px){
+    .topbar__inner{padding:10px 12px;gap:8px}
+    .topbar__titles h1{font-size:14.5px}
+    .badge{font-size:11px;padding:6px 8px}
+    .ghost-btn{height:30px;padding:0 8px}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *{animation:none !important;transition:none !important}
+  }
+</style>
+</head>
+<body>
+
+<!-- ============================ 登录遮罩 ============================ -->
+<div class="login" id="loginScreen">
+  <form class="login__card" id="loginForm" autocomplete="off">
+    <div class="brand">
+      <span class="brand__k">SF6 RANK</span>
+      <h1 class="brand__title">街霸6 · 群内单挑排行榜</h1>
+      <p class="brand__sub">选择一个身份进入，分数对所有人生效</p>
+    </div>
+
+    <div class="seg" id="roleSwitch" role="group" aria-label="选择登录身份">
+      <button type="button" data-role="guest" aria-pressed="true">👥 访客登录</button>
+      <button type="button" data-role="admin" aria-pressed="false">🔑 管理员登录</button>
+    </div>
+
+    <div class="field" id="pwdWrap" hidden>
+      <label for="pwdInput">管理员密码</label>
+      <input id="pwdInput" type="password" inputmode="text" maxlength="32"
+             placeholder="请输入管理员密码" autocomplete="current-password">
+    </div>
+
+    <p class="login__error" id="loginError" role="alert" aria-live="polite"></p>
+
+    <button type="submit" class="btn-primary" id="loginBtn">进入排行榜</button>
+    <p class="login__hint">访客无需密码，只能查看排行榜；<br>管理员可加减分、增删玩家。</p>
+  </form>
+</div>
+
+<!-- ============================ 主应用 ============================ -->
+<div id="app" hidden>
+  <header class="topbar">
+    <div class="topbar__inner">
+      <div class="topbar__titles">
+        <h1>街霸6 · 单挑王</h1>
+      </div>
+      <div class="topbar__right">
+        <span class="badge" id="identity">当前身份：访客（只读）</span>
+        <button type="button" class="ghost-btn" id="logoutBtn">退出</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="main">
+    <div class="banner banner--warn" id="demoBanner" hidden>
+      <div class="banner__title">⚠️ 演示模式：数据只存在这台设备</div>
+      <div class="banner__body">
+        还没有填入 Firebase 配置，现在的新增 / 加减分只保存在本机浏览器，群友看不到。
+        <details class="banner__details">
+          <summary>如何连上云端（4 步）</summary>
+          <ol>
+            <li>console.firebase.google.com 新建项目</li>
+            <li>Build → Realtime Database → 创建数据库（asia-southeast1）</li>
+            <li>项目设置 → 你的应用 → Web &lt;/&gt; → 复制 firebaseConfig</li>
+            <li>替换本文件里的 firebaseConfig（不能残留 PASTE 字样），保存刷新</li>
+          </ol>
+          <p>完整步骤见文件最上方的注释。</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="banner banner--error" id="alertBanner" hidden></div>
+
+    <div class="banner banner--warn" id="hintBanner" hidden>
+      云端连接较慢或连不上：请检查 databaseURL 是否填对、数据库是否已创建、
+      网络能否访问 Google。数据一到，这条提示会自动消失。
+    </div>
+
+    <section class="admin" id="adminBox" hidden>
+      <form class="add" id="addForm" autocomplete="off">
+        <input id="addInput" type="text" maxlength="20" enterkeyhint="done"
+               placeholder="输入玩家名字，回车添加" aria-label="新玩家名字">
+        <button type="submit" class="btn-add">＋ 添加</button>
+      </form>
+    </section>
+
+    <div class="listhead">
+      <span class="listhead__title">排行榜</span>
+      <span class="listhead__count" id="playerCount"></span>
+    </div>
+
+    <div class="sync" id="syncState">正在连接云端数据…</div>
+
+    <ol class="rank" id="rankList" aria-live="polite"></ol>
+
+    <div class="empty" id="emptyState" hidden>
+      <p>还没有人上榜</p>
+      <p class="empty__sub">管理员添加玩家后，这里就会实时显示排名</p>
+    </div>
+  </main>
+
+  <div class="copybar">
+    <button type="button" class="copy-btn" id="copyBtn">📋 一键复制排行榜发群</button>
+  </div>
+</div>
+
+<!-- ============================ 全局组件 ============================ -->
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<div class="modal" id="fallback" hidden>
+  <div class="modal__card">
+    <h3>自动复制被浏览器拦住了</h3>
+    <p>请长按下面的文字，全选后手动复制：</p>
+    <textarea id="fallbackText" readonly></textarea>
+    <button type="button" id="fallbackClose">关闭</button>
+  </div>
+</div>
+
+<div class="fatal" id="fatal" hidden>
+  <div class="fatal__card">
+    <h2 id="fatalTitle">出错了</h2>
+    <pre id="fatalText"></pre>
+  </div>
+</div>
+
+<noscript>
+  <div style="padding:24px;text-align:center;color:#fff">
+    这个排行榜需要启用 JavaScript 才能使用。
+  </div>
+</noscript>
+
+<script type="module">
+/* ============================================================================
+ * 街霸6 群内单挑排行榜 —— 主逻辑
+ * ----------------------------------------------------------------------------
+ * 结构：
+ *   1. 配置常量（★ firebaseConfig 在这里替换）
+ *   2. 存储层（Firebase 云端 / 本地演示 两套实现，接口一致）
+ *   3. 渲染（登录态、身份徽标、排行榜）
+ *   4. 登录与权限（前端密码校验；真正的防线在数据库规则，见文件头说明）
+ *   5. 增删改（每次都用 set() 把最新数组整体推回云端）
+ *   6. 一键复制
+ *
+ * 安全说明（重要）：
+ *   本文件按需求使用「前端写死密码」。所有函数都在模块作用域内、不挂 window，
+ *   写入前用私有变量 state.role 二次校验，访客的按钮节点根本不生成。
+ *   但这只能防手滑与好奇 —— 任何能打开控制台或直接 curl 数据库的人都能绕过。
+ *   要真正防篡改，请按文件头部「四、升级到真正防篡改」改造。
+ * ========================================================================== */
+
+/* ---------- 1. 配置 ------------------------------------------------------- */
+const firebaseConfig = {
+  apiKey:            "PASTE_API_KEY",
+  authDomain:        "PASTE_PROJECT.firebaseapp.com",
+  databaseURL:       "https://PASTE_PROJECT-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId:         "PASTE_PROJECT",
+  storageBucket:     "PASTE_PROJECT.firebasestorage.app",
+  messagingSenderId: "PASTE_SENDER_ID",
+  appId:             "PASTE_APP_ID"
+};
+
+const ADMIN_PASSWORD = "admin888";   // 管理员密码（需求指定；可自行修改）
+const DB_PATH        = "players";    // Realtime Database 节点名
+const MAX_NAME_LEN   = 20;           // 名字最长字符数
+const MAX_SCORE      = 9999;         // 分数上限（防止手滑输入天文数字）
+const SDK_BASE       = "https://www.gstatic.com/firebasejs/13.4.0";
+
+/** 7 个字段里只要还残留 PASTE，就说明用户还没填配置 → 进入演示模式 */
+const IS_CONFIGURED = !Object.values(firebaseConfig).some(v => String(v).includes("PASTE"));
+
+const MEDALS = ["🥇", "🥈", "🥉"];
+const RANK_CLASS = ["row--gold", "row--silver", "row--bronze"];
+
+/* ---------- 2. DOM 引用 --------------------------------------------------- */
+const $ = (sel, root = document) => root.querySelector(sel);
+
+const el = {
+  login:      $("#loginScreen"),
+  loginForm:  $("#loginForm"),
+  roleSwitch: $("#roleSwitch"),
+  pwdWrap:    $("#pwdWrap"),
+  pwd:        $("#pwdInput"),
+  loginError: $("#loginError"),
+  loginBtn:   $("#loginBtn"),
+
+  app:        $("#app"),
+  identity:   $("#identity"),
+  count:      $("#playerCount"),
+  logoutBtn:  $("#logoutBtn"),
+  demoBanner: $("#demoBanner"),
+  alertBanner:$("#alertBanner"),
+  hintBanner: $("#hintBanner"),
+  adminBox:   $("#adminBox"),
+  addForm:    $("#addForm"),
+  addInput:   $("#addInput"),
+  syncState:  $("#syncState"),
+  list:       $("#rankList"),
+  empty:      $("#emptyState"),
+  copyBtn:    $("#copyBtn"),
+
+  toast:      $("#toast"),
+  fallback:   $("#fallback"),
+  fallbackText: $("#fallbackText"),
+  fallbackClose:$("#fallbackClose"),
+
+  fatal:      $("#fatal"),
+  fatalTitle: $("#fatalTitle"),
+  fatalText:  $("#fatalText")
+};
+
+/* ---------- 3. 状态与工具 ------------------------------------------------- */
+const state = {
+  role: null,      // null | 'guest' | 'admin'  —— 私有，不暴露到全局
+  players: [],
+  loaded: false,
+  busy: false,
+  mode: ""         // 'demo' | 'cloud'
+};
+
+let store = null;
+let unsubscribe = null;
+let toastTimer = 0;
+let connectTimer = 0;
+
+const clampScore = v => {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(0, Math.min(MAX_SCORE, Math.round(n)));
+};
+
+function uid() {
+  try {
+    if (window.crypto && crypto.randomUUID) return "p_" + crypto.randomUUID().slice(0, 8);
+  } catch (_) { /* 忽略：降级 */ }
+  return "p_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+}
+
+/** 把云端/本地的脏数据清洗成合法数组，任何异常数据都不会让页面崩掉 */
+function normalize(raw) {
+  if (!raw) return [];
+  const list = Array.isArray(raw) ? raw : Object.values(raw);
+  return list
+    .filter(p => p && typeof p === "object")
+    .map((p, i) => ({
+      id: String(p.id || "legacy_" + i),
+      name: String(p.name ?? "").trim().slice(0, MAX_NAME_LEN) || "无名玩家",
+      score: clampScore(p.score),
+      createdAt: Number(p.createdAt) || 0
+    }));
+}
+
+const collator = new Intl.Collator("zh-Hans-CN", { numeric: true, sensitivity: "base" });
+
+/** 积分从高到低；同分时先到的排前面，再按名字 */
+function sortedPlayers(list) {
+  return [...list].sort((a, b) =>
+    b.score - a.score ||
+    a.createdAt - b.createdAt ||
+    collator.compare(a.name, b.name)
+  );
+}
+
+function toast(msg, ms = 2200) {
+  clearTimeout(toastTimer);
+  el.toast.textContent = msg;
+  el.toast.classList.add("is-show");
+  toastTimer = setTimeout(() => el.toast.classList.remove("is-show"), ms);
+}
+
+function showAlert(msg) {
+  el.alertBanner.textContent = msg;
+  el.alertBanner.hidden = false;
+}
+
+/* ---------- 4. 存储层 ----------------------------------------------------- */
+/** 演示模式：没有 Firebase 配置时，用 localStorage 假装一个后端，方便先试 UI */
+function createDemoStore() {
+  const KEY = "sf6-rank-demo-v1";
+
+  const seed = [
+    { id: "demo_1", name: "隆",   score: 15, createdAt: 1000 },
+    { id: "demo_2", name: "春丽", score: 12, createdAt: 2000 },
+    { id: "demo_3", name: "肯",   score: 9,  createdAt: 3000 },
+    { id: "demo_4", name: "古烈", score: 5,  createdAt: 4000 },
+    { id: "demo_5", name: "嘉米", score: 2,  createdAt: 5000 }
+  ];
+
+  let players;
+  try {
+    const saved = localStorage.getItem(KEY);
+    players = saved ? normalize(JSON.parse(saved)) : normalize(seed);
+  } catch (_) {
+    players = normalize(seed);
+  }
+
+  const subs = new Set();
+
+  return {
+    mode: "demo",
+    subscribe(cb) {
+      subs.add(cb);
+      queueMicrotask(() => {
+        if (subs.has(cb)) cb(players.map(p => ({ ...p })));
+      });
+      return () => subs.delete(cb);
+    },
+    async write(list) {
+      await new Promise(r => setTimeout(r, 120)); // 模拟一点点网络延迟
+      players = list.map(p => ({ ...p }));
+      try { localStorage.setItem(KEY, JSON.stringify(players)); } catch (_) { /* 隐私模式可能禁用 */ }
+      subs.forEach(cb => cb(players.map(p => ({ ...p }))));
+    }
+  };
+}
+
+/** 云端模式：Firebase Realtime Database，onValue 实时监听 + set() 整体写回 */
+async function createFirebaseStore() {
+  const [{ initializeApp }, rtdb] = await Promise.all([
+    import(SDK_BASE + "/firebase-app.js"),
+    import(SDK_BASE + "/firebase-database.js")
+  ]);
+
+  const app = initializeApp(firebaseConfig);
+  const database = rtdb.getDatabase(app);
+  const playersRef = rtdb.ref(database, DB_PATH);
+
+  return {
+    mode: "cloud",
+    subscribe(cb, onError) {
+      return rtdb.onValue(
+        playersRef,
+        snap => cb(normalize(snap.val())),
+        err  => onError && onError(err)
+      );
+    },
+    async write(list) {
+      // 需求指定：用 set() 把排序后的最新数组整体推送到云端
+      await rtdb.set(playersRef, list.length ? list : null);
+    }
+  };
+}
+
+async function boot() {
+  if (IS_CONFIGURED) {
+    try {
+      store = await createFirebaseStore();
+      state.mode = "cloud";
+    } catch (err) {
+      console.error("[firebase] init failed", err);
+      showFatal(
+        "Firebase 初始化失败",
+        "请检查两件事：\n" +
+        "1. firebaseConfig 是否填对（尤其是 databaseURL）；\n" +
+        "2. 网络能否访问 www.gstatic.com（无法访问时 SDK 加载不了）。\n\n" +
+        "错误详情：" + (err && err.message ? err.message : String(err))
+      );
+      return;
+    }
+    el.demoBanner.hidden = true;
+  } else {
+    store = createDemoStore();
+    state.mode = "demo";
+    el.demoBanner.hidden = false;
+  }
+
+  try {
+    unsubscribe = store.subscribe(onSnapshot, onStoreError);
+  } catch (err) {
+    onStoreError(err);
+  }
+
+  // 云端一直没响应时给个提示，避免用户盯着「正在连接云端数据…」干等
+  if (state.mode === "cloud") {
+    connectTimer = setTimeout(() => {
+      if (!state.loaded) el.hintBanner.hidden = false;
+    }, 8000);
+  }
+}
+
+function onSnapshot(players) {
+  clearTimeout(connectTimer);
+  el.hintBanner.hidden = true;
+  state.players = players;
+  state.loaded = true;
+  if (state.role) render();
+}
+
+function onStoreError(err) {
+  clearTimeout(connectTimer);
+  el.hintBanner.hidden = true;
+  console.error("[store] error", err);
+  const msg = (err && (err.message || err.code)) || String(err);
+  showAlert("无法读取云端数据：" + msg + "（请检查数据库规则是否允许读取）");
+  state.loaded = true;
+  if (state.role) render();
+}
+
+/* ---------- 5. 渲染 ------------------------------------------------------- */
+function render() {
+  if (!state.role) return;            // 未登录不渲染任何数据，避免提前泄露
+
+  const isAdmin = state.role === "admin";
+  const players = sortedPlayers(state.players);
+
+  el.identity.textContent = isAdmin ? "当前身份：管理员" : "当前身份：访客（只读）";
+  el.identity.dataset.role = isAdmin ? "admin" : "guest";
+  el.adminBox.hidden = !isAdmin;       // 访客：连容器都不显示
+
+  el.syncState.hidden = state.loaded;
+  el.empty.hidden = !state.loaded || players.length > 0;
+  el.count.textContent = players.length ? "共 " + players.length + " 人" : "";
+
+  const frag = document.createDocumentFragment();
+  players.forEach((p, i) => frag.appendChild(buildRow(p, i, isAdmin)));
+  el.list.replaceChildren(frag);
+}
+
+function buildRow(player, index, isAdmin) {
+  const li = document.createElement("li");
+  li.className = "row" + (index < 3 ? " " + RANK_CLASS[index] : "");
+  li.dataset.id = player.id;
+
+  /* 名次 */
+  const rank = document.createElement("div");
+  rank.className = "row__rank" + (index < 3 ? " row__rank--medal" : "");
+  rank.textContent = index < 3 ? MEDALS[index] : String(index + 1);
+  rank.setAttribute("aria-label", "第 " + (index + 1) + " 名");
+
+  /* 名字 */
+  const name = document.createElement("div");
+  name.className = "row__name";
+  name.textContent = player.name;     // 用 textContent，天然防 XSS
+  name.title = player.name;
+
+  /* 分数 */
+  const score = document.createElement("div");
+  score.className = "row__score";
+  score.textContent = String(player.score);
+  const unit = document.createElement("span");
+  unit.textContent = "分";
+  score.appendChild(unit);
+
+  li.append(rank, name, score);
+
+  /* 操作按钮：仅管理员才创建这些 DOM 节点（访客页面里根本不存在） */
+  if (isAdmin) {
+    const ctrl = document.createElement("div");
+    ctrl.className = "row__ctrl";
+
+    const inc = document.createElement("button");
+    inc.type = "button";
+    inc.className = "ctrl-btn";
+    inc.dataset.act = "inc";
+    inc.dataset.id = player.id;
+    inc.textContent = "+1";
+    inc.setAttribute("aria-label", "给 " + player.name + " 加 1 分");
+
+    const dec = document.createElement("button");
+    dec.type = "button";
+    dec.className = "ctrl-btn";
+    dec.dataset.act = "dec";
+    dec.dataset.id = player.id;
+    dec.textContent = "-1";
+    dec.setAttribute("aria-label", "给 " + player.name + " 减 1 分");
+
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "ctrl-btn";
+    del.dataset.act = "del";
+    del.dataset.id = player.id;
+    del.textContent = "删除";
+    del.setAttribute("aria-label", "删除玩家 " + player.name);
+
+    ctrl.append(inc, dec, del);
+    li.appendChild(ctrl);
+  }
+
+  return li;
+}
+
+/* ---------- 6. 登录与权限 ------------------------------------------------- */
+let activeRole = "guest";
+
+function setLoginRole(role) {
+  activeRole = role;
+  el.roleSwitch.querySelectorAll("button[data-role]").forEach(btn => {
+    btn.setAttribute("aria-pressed", String(btn.dataset.role === role));
+  });
+  el.pwdWrap.hidden = role !== "admin";
+  el.loginError.textContent = "";
+}
+
+el.roleSwitch.addEventListener("click", e => {
+  const btn = e.target.closest("button[data-role]");
+  if (btn) setLoginRole(btn.dataset.role);
+});
+
+el.loginForm.addEventListener("submit", e => {
+  e.preventDefault();
+  if (activeRole === "admin") {
+    const pwd = el.pwd.value;
+    if (!pwd) { el.loginError.textContent = "请输入管理员密码"; return; }
+    if (pwd !== ADMIN_PASSWORD) {
+      el.loginError.textContent = "密码错误，请重新输入";
+      el.pwd.value = "";
+      el.pwd.focus();
+      return;
+    }
+    enterAs("admin");
+  } else {
+    enterAs("guest");
+  }
+});
+
+function enterAs(role) {
+  state.role = role;
+  el.loginError.textContent = "";
+  el.pwd.value = "";
+  el.login.hidden = true;
+  el.app.hidden = false;
+  window.scrollTo(0, 0);
+  render();
+  if (role === "admin") toast("已进入管理模式", 1500);
+}
+
+el.logoutBtn.addEventListener("click", () => {
+  if (state.role === "admin" && !confirm("确定退出管理员模式吗？")) return;
+  state.role = null;
+  el.app.hidden = true;
+  el.login.hidden = false;
+  setLoginRole("guest");
+  el.list.replaceChildren();
+});
+
+/* ---------- 7. 写操作（全部先过权限闸门） -------------------------------- */
+function canWrite() {
+  if (state.role !== "admin") { toast("只读模式：无法修改数据"); return false; }
+  if (state.busy) return false;
+  return true;
+}
+
+/**
+ * 统一写入通道：
+ *  - 权限在模块内部用 state.role 判定（不依赖 DOM 上有没有按钮）
+ *  - 先把本地数组复制一份丢给 mutator 修改，成功后再 set() 到云端
+ *  - 失败时保留原数据，不会出现「界面变了云端没变」
+ */
+async function commit(mutator) {
+  if (state.busy) return false;
+  state.busy = true;
+  document.body.classList.add("is-busy");
+  try {
+    const next = mutator(state.players.map(p => ({ ...p })));
+    if (!next) return false;
+    await store.write(next);
+    return true;
+  } catch (err) {
+    console.error("[commit] failed", err);
+    const code = err && err.code;
+    toast(code === "PERMISSION_DENIED"
+      ? "云端拒绝写入：数据库规则不允许"
+      : "保存失败：" + ((err && err.message) || "网络异常"));
+    return false;
+  } finally {
+    state.busy = false;
+    document.body.classList.remove("is-busy");
+  }
+}
+
+el.list.addEventListener("click", e => {
+  const btn = e.target.closest("button[data-act]");
+  if (!btn || !el.list.contains(btn)) return;
+  const { act, id } = btn.dataset;
+  if (act === "inc") changeScore(id, 1);
+  else if (act === "dec") changeScore(id, -1);
+  else if (act === "del") removePlayer(id);
+});
+
+async function changeScore(id, delta) {
+  if (!canWrite()) return;
+  const target = state.players.find(p => p.id === id);
+  if (!target) return;
+
+  if (delta < 0 && target.score <= 0) {
+    toast("已经是 0 分，不能再扣了");
+    return;
+  }
+
+  await commit(list => {
+    const p = list.find(x => x.id === id);
+    if (!p) return null;
+    p.score = clampScore(p.score + delta);
+    return list;
+  });
+}
+
+async function removePlayer(id) {
+  if (!canWrite()) return;
+  const p = state.players.find(x => x.id === id);
+  if (!p) return;
+  if (!confirm("确定删除「" + p.name + "」吗？\n该玩家的 " + p.score + " 分会一起清空。")) return;
+
+  const ok = await commit(list => list.filter(x => x.id !== id));
+  if (ok) toast("已删除：" + p.name);
+}
+
+el.addForm.addEventListener("submit", async e => {
+  e.preventDefault();
+  if (!canWrite()) return;
+
+  const name = el.addInput.value.trim().replace(/\s+/g, " ");
+  if (!name) { toast("请输入玩家名字"); return; }
+  if ([...name].length > MAX_NAME_LEN) { toast("名字最多 " + MAX_NAME_LEN + " 个字"); return; }
+  if (state.players.some(p => p.name === name)) { toast("已经有同名玩家了"); return; }
+
+  const ok = await commit(list => {
+    list.push({ id: uid(), name, score: 0, createdAt: Date.now() });
+    return list;
+  });
+
+  if (ok) {
+    el.addInput.value = "";
+    toast("已添加：" + name);
+  }
+});
+
+/* ---------- 8. 一键复制 --------------------------------------------------- */
+function buildRankText() {
+  const players = sortedPlayers(state.players);
+  const now = new Date();
+
+  const lines = [
+    "【街霸6 单挑王排行榜】",
+    "更新日期：" + now.getFullYear() + "年" + (now.getMonth() + 1) + "月" + now.getDate() + "日"
+  ];
+
+  if (players.length === 0) {
+    lines.push("（暂无数据，快拉人上榜！）");
+  } else {
+    players.forEach((p, i) => {
+      // 前三名只显示奖牌图标，不带序号；第 4 名起才用 "4. 名字" 格式
+      const head = i < 3 ? MEDALS[i] + " " : (i + 1) + ". ";
+      lines.push(head + p.name + " —— " + p.score + "分");
+    });
+  }
+
+  lines.push("大家随时约战，赢家把截图发群！(目标100分)");
+  return lines.join("\n");
+}
+
+async function copyToClipboard(text) {
+  // 首选：异步剪贴板 API（仅 https / localhost 可用）
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch (err) {
+    console.warn("[copy] clipboard api failed", err);
+  }
+  // 降级：隐藏 textarea + execCommand（兼容 http 内网、老浏览器）
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;";
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand("copy");
+    ta.remove();
+    return ok;
+  } catch (err) {
+    console.warn("[copy] execCommand failed", err);
+    return false;
+  }
+}
+
+el.copyBtn.addEventListener("click", async () => {
+  const text = buildRankText();
+  const ok = await copyToClipboard(text);
+  if (ok) {
+    toast("已复制，粘贴到群里就行 ✅");
+  } else {
+    el.fallbackText.value = text;
+    el.fallback.hidden = false;
+    setTimeout(() => {
+      el.fallbackText.focus();
+      el.fallbackText.select();
+    }, 60);
+  }
+});
+
+el.fallbackClose.addEventListener("click", () => { el.fallback.hidden = true; });
+
+/* ---------- 9. 异常兜底 --------------------------------------------------- */
+function showFatal(title, detail) {
+  el.login.hidden = true;
+  el.app.hidden = true;
+  el.fatal.hidden = false;
+  el.fatalTitle.textContent = title;
+  el.fatalText.textContent = detail;
+}
+
+window.addEventListener("unhandledrejection", e => {
+  console.error("[unhandledrejection]", e.reason);
+});
+
+/* ---------- 10. 启动 ------------------------------------------------------ */
+setLoginRole("guest");
+boot();
+</script>
+</body>
+</html>
