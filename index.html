@@ -3,7 +3,7 @@
   街霸6 · 群内单挑排行榜
   ------------------------------------------------------------------
   排行榜：https://doukugame.github.io/gameupdater/
-  数据：  https://github.com/doukugame/sf6-data  (players.json)
+  数据：  https://github.com/doukugame/sf6-data  (players.json / history.json)
   后台：  右上角 ⚙ → 密码 aDaxiSY
 
   第一次在新设备上管理，需要在后台粘一次 GitHub 令牌：
@@ -11,8 +11,8 @@
     只授权 sf6-data 仓库，权限「目录 = 读取和写入」
   令牌只存本机浏览器，不写进源码、不进仓库。
 
-  注：GitHub 的 raw 文件有 5 分钟 CDN 缓存，所以打开/刷新走 API 拿最新，
-      后台每 8 秒轮询 raw 兜底；数据带 updatedAt，旧快照会被丢弃。
+  加分流程：群友点「我赢了」→ 选自己、选对手 → 生成一条带链接的群消息
+            → 群主点链接 → 弹审核框 → 点「通过」才真正加分。
   ==================================================================
 -->
 <!doctype html>
@@ -53,6 +53,8 @@
   input{font:inherit}
   ol,ul{margin:0;padding:0;list-style:none}
   h1,h3,p{margin:0}
+  summary{list-style:none;cursor:pointer}
+  summary::-webkit-details-marker{display:none}
 
   /* ============================ 顶栏 ============================ */
   .topbar{
@@ -93,10 +95,44 @@
   }
   .ghost-btn:active{background:#2c2c2c}
 
+  /* ============================ 倒计时 ============================ */
+  .countdown{
+    margin-bottom:14px;padding:16px 14px 12px;border-radius:18px;text-align:center;
+    background:
+      radial-gradient(120% 90% at 50% 0%, rgba(255,90,31,.15), transparent 62%),
+      #1e1e1e;
+    border:1px solid rgba(255,90,31,.22);
+  }
+  .countdown__title{
+    font-size:11.5px;font-weight:700;letter-spacing:1.5px;color:#ffb08a;
+  }
+  .countdown__row{
+    display:flex;align-items:baseline;justify-content:center;gap:8px;
+    margin:10px 0 2px;
+  }
+  .cd-item{display:flex;align-items:baseline;gap:3px}
+  .cd-item b{
+    font-size:clamp(30px, 9vw, 40px);font-weight:800;line-height:1;
+    font-variant-numeric:tabular-nums;letter-spacing:.5px;
+    background:linear-gradient(180deg,#ffffff,#ffc4a3);
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+  }
+  .cd-item span{font-size:11px;font-weight:600;color:#8a8a8a}
+  .cd-sep{font-size:clamp(20px, 6vw, 26px);font-weight:700;line-height:1;color:#4a4a4a}
+  .countdown__row.is-over b{
+    background:linear-gradient(180deg,#7a7a7a,#5a5a5a);
+    -webkit-background-clip:text;background-clip:text;
+  }
+  .cd-link{
+    display:inline-block;margin-top:6px;padding:4px 6px;
+    font-size:11px;color:#8a8a8a;
+    text-decoration:underline;text-underline-offset:2px;
+  }
+
   /* ============================ 主体 ============================ */
   .main{
     max-width:640px;margin:0 auto;
-    padding:14px 16px calc(120px + var(--safe-b));
+    padding:14px 16px calc(172px + var(--safe-b));
   }
 
   .banner{
@@ -123,7 +159,6 @@
     flex:1;min-width:0;height:46px;border-radius:12px;
     border:1px solid #3a3a3a;background:#171717;color:#fff;
     padding:0 14px;font-size:15px;outline:none;
-    transition:border-color .15s, box-shadow .15s;
   }
   .add input::placeholder{color:#666}
   .add input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
@@ -131,9 +166,29 @@
     flex-shrink:0;height:46px;padding:0 18px;border-radius:12px;
     font-size:14px;font-weight:800;
     background:linear-gradient(180deg,#ff6a2b,#e2451a);
-    box-shadow:0 6px 16px rgba(255,90,31,.24);
   }
   .btn-add:active{filter:brightness(.95)}
+
+  .panel{margin-top:10px;border-top:1px solid #2f2f2f;padding-top:10px}
+  .panel__head{
+    display:flex;align-items:center;justify-content:space-between;
+    font-size:12.5px;color:#bbb;font-weight:700;
+  }
+  .panel__head::after{content:"▾";color:#777;font-size:11px}
+  .panel__body{padding-top:10px;display:flex;flex-direction:column;gap:8px}
+  .panel__row{display:flex;gap:8px;align-items:center}
+  .panel__row input{
+    flex:1;min-width:0;height:40px;border-radius:10px;
+    border:1px solid #3a3a3a;background:#171717;color:#fff;
+    padding:0 12px;font-size:13px;outline:none;
+  }
+  .panel__row input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+  .panel__row button{
+    height:40px;padding:0 14px;border-radius:10px;font-size:13px;font-weight:700;
+    background:#2e2e2e;border:1px solid #3f3f3f;
+  }
+  .panel__hint{font-size:11px;color:#777;line-height:1.5}
+  .panel__body .cd-link{align-self:flex-start;margin-top:0}
 
   .tokenbar{
     display:flex;align-items:center;justify-content:space-between;gap:10px;
@@ -150,14 +205,8 @@
     padding:0 12px;font-size:12.5px;outline:none;
     font-family:ui-monospace,Consolas,"Courier New",monospace;
   }
-  .tokenform input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
-  .tokenform button{
-    height:40px;padding:0 12px;border-radius:10px;font-size:12.5px;font-weight:700;
-  }
+  .tokenform button{height:40px;padding:0 12px;border-radius:10px;font-size:12.5px;font-weight:700}
   .btn-save{background:linear-gradient(180deg,#ff6a2b,#e2451a)}
-
-  body.is-busy .row__ctrl{opacity:.4;pointer-events:none}
-  body.is-busy .btn-add{opacity:.5;pointer-events:none}
 
   /* ============================ 排行榜 ============================ */
   .rank{display:flex;flex-direction:column;gap:10px}
@@ -167,10 +216,7 @@
     background:var(--surface);border:1px solid #303030;border-radius:15px;
     padding:12px 13px;
     transition:border-color .2s;
-    animation:rowIn .26s ease-out both;
   }
-  @keyframes rowIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-
   .row--gold{
     border-color:rgba(255,211,77,.75);
     background:linear-gradient(180deg,rgba(255,211,77,.13),rgba(255,211,77,.03)),var(--surface);
@@ -223,25 +269,32 @@
     border:1px dashed #333;border-radius:16px;
   }
 
-  /* ============================ 底部复制条 ============================ */
-  .copybar{
+  /* ============================ 底部按钮 ============================ */
+  .bottom{
     position:fixed;left:0;right:0;bottom:0;z-index:30;
     padding:12px 16px calc(12px + var(--safe-b));
     background:linear-gradient(180deg,rgba(26,26,26,0),rgba(26,26,26,.94) 34%,#1a1a1a 70%);
     border-top:1px solid #262626;
+    display:flex;flex-direction:column;align-items:center;gap:8px;
   }
-  .copy-btn{
-    display:block;width:100%;max-width:608px;margin:0 auto;
-    height:52px;border-radius:15px;font-size:15.5px;font-weight:800;letter-spacing:.5px;
+  .win-btn{
+    display:block;width:100%;max-width:608px;
+    height:52px;border-radius:16px;font-size:17px;font-weight:800;letter-spacing:1px;
     background:linear-gradient(180deg,#ff6a2b,#e2451a);
     box-shadow:0 12px 26px rgba(255,90,31,.26);
     transition:transform .12s;
   }
-  .copy-btn:active{transform:scale(.99)}
+  .win-btn:active{transform:scale(.99)}
+  .join-btn{
+    display:block;width:100%;max-width:608px;height:44px;
+    border-radius:14px;font-size:14px;font-weight:700;
+    color:#cfcfcf;background:#242424;border:1px solid #3a3a3a;
+  }
+  .join-btn:active{background:#2c2c2c}
 
-  /* ============================ 弹窗 / 提示 ============================ */
+  /* ============================ 弹窗 / 底部抽屉 ============================ */
   .toast{
-    position:fixed;left:50%;z-index:80;
+    position:fixed;left:50%;z-index:120;
     bottom:calc(96px + var(--safe-b));
     transform:translate(-50%,12px);
     max-width:calc(100% - 48px);
@@ -254,7 +307,7 @@
   .toast.is-show{opacity:1;transform:translate(-50%,0)}
 
   .modal{
-    position:fixed;inset:0;z-index:90;
+    position:fixed;inset:0;z-index:100;
     display:flex;align-items:center;justify-content:center;
     padding:20px;background:rgba(0,0,0,.66);
   }
@@ -273,9 +326,7 @@
   .modal__card input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
   .modal__err{min-height:18px;margin-top:8px;font-size:12.5px;color:var(--red)}
   .modal__row{display:flex;gap:8px;margin-top:6px}
-  .modal__row button{
-    flex:1;height:46px;border-radius:12px;font-size:14px;font-weight:700;
-  }
+  .modal__row button{flex:1;height:46px;border-radius:12px;font-size:14px;font-weight:700}
   .btn-plain{background:#2e2e2e;border:1px solid #3f3f3f;color:#ddd}
   .modal__body{font-size:13px;color:var(--muted);line-height:1.6;margin-bottom:10px}
   .modal__card textarea{
@@ -283,6 +334,65 @@
     border:1px solid #3a3a3a;background:#161616;color:#fff;
     padding:12px;font-size:13px;line-height:1.75;outline:none;
   }
+
+  .sheet{
+    position:fixed;inset:0;z-index:100;
+    display:flex;align-items:flex-end;justify-content:center;
+    background:rgba(0,0,0,.6);
+  }
+  .sheet__card{
+    width:100%;max-width:640px;max-height:84vh;overflow-y:auto;
+    background:#202020;border-radius:20px 20px 0 0;
+    padding:16px 16px calc(18px + var(--safe-b));
+    box-shadow:0 -20px 40px rgba(0,0,0,.5);
+    animation:slideUp .2s ease-out both;
+  }
+  @keyframes slideUp{from{transform:translateY(24px)}to{transform:none}}
+  .sheet__head{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+  .sheet__title{font-size:16px;font-weight:800}
+  .sheet__close{font-size:13px;color:#8a8a8a;padding:4px 8px}
+
+  .pick__label{font-size:12px;color:#8a8a8a;margin:12px 0 8px}
+  .pick{display:flex;flex-wrap:wrap;gap:8px}
+  .pick button{
+    height:38px;padding:0 14px;border-radius:11px;
+    background:#2a2a2a;border:1px solid #3a3a3a;
+    font-size:14px;font-weight:600;color:#ddd;
+  }
+  .pick button[aria-pressed="true"]{
+    background:rgba(255,90,31,.18);border-color:rgba(255,90,31,.55);color:#ffd0bb;
+  }
+
+  .result{
+    margin-top:14px;padding:12px;border-radius:12px;
+    background:#181818;border:1px solid #333;
+    font-size:12.5px;line-height:1.7;color:#cfcfcf;word-break:break-all;
+    white-space:pre-wrap;
+  }
+  .sheet__actions{
+    display:flex;gap:8px;margin-top:14px;
+    position:sticky;bottom:-18px;
+    background:#202020;padding:10px 0 4px;
+  }
+  .sheet__actions button{flex:1;height:48px;border-radius:13px;font-size:14px;font-weight:800}
+  .sheet__link{
+    display:block;width:100%;margin-top:12px;padding:10px;
+    font-size:12px;color:#8a8a8a;text-decoration:underline;text-underline-offset:2px;
+  }
+
+  .reqbox{
+    padding:14px;border-radius:14px;background:#181818;border:1px solid #333;
+    font-size:14px;line-height:1.8;
+  }
+  .reqbox b{color:#fff;font-size:16px}
+  .reqbox .muted{color:#8a8a8a;font-size:12px}
+
+  .hist{display:flex;flex-direction:column;gap:10px}
+  .hist__item{border:1px solid #333;border-radius:12px;padding:10px 12px;background:#181818}
+  .hist__name{font-weight:800;font-size:13.5px}
+  .hist__meta{font-size:11.5px;color:#8a8a8a;margin-top:2px}
+  .hist__top{font-size:12.5px;color:#cfcfcf;margin-top:8px;line-height:1.8}
+  .hist__empty{font-size:12.5px;color:#8a8a8a;text-align:center;padding:16px}
 
   /* 小屏收紧 */
   @media (max-width:400px){
@@ -314,12 +424,14 @@
       <h1>街霸6 · 单挑王</h1>
 
       <div class="tools" id="guestTools">
+        <button type="button" class="icon-btn" id="copyBtn" aria-label="复制排行榜">📋</button>
         <button type="button" class="icon-btn" id="refreshBtn" aria-label="刷新">↻</button>
         <button type="button" class="icon-btn" id="adminBtn" aria-label="管理后台">⚙</button>
       </div>
 
       <div class="tools" id="adminTools" hidden>
-        <span class="badge" id="identity">当前身份：管理员</span>
+        <span class="badge" id="identity">管理员</span>
+        <button type="button" class="icon-btn" id="copyBtn2" aria-label="复制排行榜">📋</button>
         <button type="button" class="ghost-btn" id="logoutBtn">退出</button>
       </div>
     </div>
@@ -328,12 +440,37 @@
   <main class="main">
     <div class="banner" id="alertBanner" hidden></div>
 
+    <div class="countdown" id="countdown">
+      <div class="countdown__title" id="cdTitle">尚未开启赛季</div>
+      <div class="countdown__row" id="cdRow">
+        <div class="cd-item"><b id="cdD">0</b><span>天</span></div>
+        <span class="cd-sep">:</span>
+        <div class="cd-item"><b id="cdH">00</b><span>时</span></div>
+        <span class="cd-sep">:</span>
+        <div class="cd-item"><b id="cdM">00</b><span>分</span></div>
+      </div>
+      <button type="button" class="cd-link" id="historyBtn">历史赛季</button>
+    </div>
+
     <section class="admin" id="adminBox" hidden>
       <form class="add" id="addForm" autocomplete="off">
         <input id="addInput" type="text" maxlength="20" enterkeyhint="done"
                placeholder="输入玩家名字" aria-label="新玩家名字">
         <button type="submit" class="btn-add">添加</button>
       </form>
+
+      <details class="panel" id="seasonPanel">
+        <summary class="panel__head">赛季设置</summary>
+        <div class="panel__body">
+          <div class="panel__row">
+            <input id="seasonStart" type="date" aria-label="赛季开始日期">
+            <input id="seasonDays" type="number" min="1" max="365" step="1" placeholder="天数" aria-label="赛季天数">
+            <button type="button" id="seasonSave">保存</button>
+          </div>
+          <p class="panel__hint">从开始日期算起，一共多少天（含开始当天）。</p>
+          <button type="button" class="cd-link" id="seasonClose">立即结束并归档</button>
+        </div>
+      </details>
 
       <div class="tokenbar">
         <span class="tokenbar__status" id="tokenStatus" data-ok="0">写入权限：未配置</span>
@@ -352,8 +489,9 @@
     <div class="empty" id="emptyState" hidden>还没有人上榜</div>
   </main>
 
-  <div class="copybar">
-    <button type="button" class="copy-btn" id="copyBtn">📋 一键复制排行榜发群</button>
+  <div class="bottom">
+    <button type="button" class="win-btn" id="winBtn">我赢了</button>
+    <button type="button" class="join-btn" id="joinBtn">我要上榜</button>
   </div>
 </div>
 
@@ -372,6 +510,82 @@
   </form>
 </div>
 
+<!-- 我赢了 -->
+<div class="sheet" id="winSheet" hidden>
+  <div class="sheet__card">
+    <div class="sheet__head">
+      <span class="sheet__title" id="winTitle">谁赢了这局？</span>
+      <button type="button" class="sheet__close" id="winClose">关闭</button>
+    </div>
+
+    <div id="winPick">
+      <div class="pick__label">我是</div>
+      <div class="pick" id="selfList"></div>
+      <div class="pick__label">我赢了</div>
+      <div class="pick" id="oppList"></div>
+      <div class="sheet__actions">
+        <button type="button" class="btn-add" id="winMake">生成申请</button>
+      </div>
+      <button type="button" class="sheet__link" id="joinOpen">我不在榜上？申请入榜</button>
+    </div>
+
+    <div id="winResult" hidden>
+      <div class="result" id="winText"></div>
+      <div class="sheet__actions">
+        <button type="button" class="btn-add" id="winCopy">复制并发群</button>
+        <button type="button" class="btn-plain" id="winBack">重选</button>
+      </div>
+      <p class="panel__hint" style="margin-top:10px">发到群里后，群主点链接确认，才会真正加分。</p>
+    </div>
+  </div>
+</div>
+
+<!-- 我要入榜 -->
+<div class="modal" id="joinSheet" hidden>
+  <div class="modal__card" style="max-width:380px">
+    <h3>申请入榜</h3>
+    <input id="joinName" type="text" maxlength="12" placeholder="你的游戏名" autocomplete="off">
+    <p class="modal__err" id="joinErr"></p>
+    <div class="modal__row">
+      <button type="button" class="btn-add" id="joinMake">生成申请</button>
+      <button type="button" class="btn-plain" id="joinCancel">取消</button>
+    </div>
+    <div id="joinResult" hidden>
+      <div class="result" id="joinText"></div>
+      <div class="modal__row">
+        <button type="button" class="btn-add" id="joinCopy">复制并发群</button>
+        <button type="button" class="btn-plain" id="joinClose2">关闭</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 群主审核 -->
+<div class="sheet" id="reqSheet" hidden>
+  <div class="sheet__card">
+    <div class="sheet__head">
+      <span class="sheet__title">审核申请</span>
+      <button type="button" class="sheet__close" id="reqClose">关闭</button>
+    </div>
+    <div class="reqbox" id="reqBox"></div>
+    <div class="sheet__actions">
+      <button type="button" class="btn-add" id="reqPass">通过</button>
+      <button type="button" class="btn-plain" id="reqIgnore">忽略</button>
+    </div>
+  </div>
+</div>
+
+<!-- 历史赛季 -->
+<div class="sheet" id="histSheet" hidden>
+  <div class="sheet__card">
+    <div class="sheet__head">
+      <span class="sheet__title">历史赛季</span>
+      <button type="button" class="sheet__close" id="histClose">关闭</button>
+    </div>
+    <div class="hist" id="histList"></div>
+  </div>
+</div>
+
 <!-- 复制失败兜底 -->
 <div class="modal" id="fallback" hidden>
   <div class="modal__card">
@@ -385,7 +599,8 @@
 <script type="module">
 /* ============================================================================
  * 街霸6 群内单挑排行榜
- * 读：API（首屏/刷新）+ raw 轮询（兜底）；写：GitHub API 提交 commit
+ * 读：API（打开/刷新）+ raw 轮询；写：GitHub API（仅管理员令牌）
+ * 申请：群友生成带链接的消息 → 群主点开审核 → 通过才落分
  * ========================================================================== */
 
 /* ---------- 配置 ---------------------------------------------------------- */
@@ -393,18 +608,26 @@ const GH = {
   owner:  "doukugame",
   repo:   "sf6-data",
   branch: "main",
-  path:   "players.json"
+  path:   "players.json",
+  historyPath: "history.json"
 };
 
-const ADMIN_PASSWORD = "aDaxiSY";
-const MAX_NAME_LEN   = 20;
-const MAX_SCORE      = 9999;
-const POLL_INTERVAL  = 8000;
-const TOKEN_KEY      = "sf6-rank-github-token";
+const ADMIN_PASSWORD    = "aDaxiSY";
+const MAX_NAME_LEN      = 12;
+const MAX_SCORE         = 9999;
+const POLL_INTERVAL     = 8000;
+const FLUSH_DELAY       = 1200;
+const ADMIN_DAYS        = 30;
+const SEASON_DAYS       = 90;
 
-const RAW_URL  = "https://raw.githubusercontent.com/" + GH.owner + "/" + GH.repo + "/" + GH.branch + "/" + GH.path;
-const FILE_API = "https://api.github.com/repos/" + GH.owner + "/" + GH.repo + "/contents/" + GH.path;
-const REPO_API = "https://api.github.com/repos/" + GH.owner + "/" + GH.repo;
+const TOKEN_KEY = "sf6-rank-github-token";
+const ADMIN_KEY = "sf6-rank-admin-until";
+
+const RAW_URL   = "https://raw.githubusercontent.com/" + GH.owner + "/" + GH.repo + "/" + GH.branch + "/" + GH.path;
+const FILE_API  = "https://api.github.com/repos/" + GH.owner + "/" + GH.repo + "/contents/" + GH.path;
+const HIST_API  = "https://api.github.com/repos/" + GH.owner + "/" + GH.repo + "/contents/" + GH.historyPath;
+const HIST_RAW  = "https://raw.githubusercontent.com/" + GH.owner + "/" + GH.repo + "/" + GH.branch + "/" + GH.historyPath;
+const REPO_API  = "https://api.github.com/repos/" + GH.owner + "/" + GH.repo;
 
 const MEDALS = ["🥇", "🥈", "🥉"];
 const RANK_CLASS = ["row--gold", "row--silver", "row--bronze"];
@@ -418,11 +641,31 @@ const el = {
   refreshBtn:  $("#refreshBtn"),
   adminBtn:    $("#adminBtn"),
   logoutBtn:   $("#logoutBtn"),
+  copyBtn:     $("#copyBtn"),
+  copyBtn2:    $("#copyBtn2"),
+
+  countdown:   $("#countdown"),
+  cdTitle:     $("#cdTitle"),
+  cdRow:       $("#cdRow"),
+  cdD:         $("#cdD"),
+  cdH:         $("#cdH"),
+  cdM:         $("#cdM"),
+  historyBtn:  $("#historyBtn"),
+  histSheet:   $("#histSheet"),
+  histList:    $("#histList"),
+  histClose:   $("#histClose"),
 
   alertBanner: $("#alertBanner"),
   adminBox:    $("#adminBox"),
   addForm:     $("#addForm"),
   addInput:    $("#addInput"),
+
+  seasonPanel: $("#seasonPanel"),
+  seasonStart: $("#seasonStart"),
+  seasonDays:  $("#seasonDays"),
+  seasonSave:  $("#seasonSave"),
+  seasonClose: $("#seasonClose"),
+
   tokenStatus: $("#tokenStatus"),
   tokenEditBtn:$("#tokenEditBtn"),
   tokenForm:   $("#tokenForm"),
@@ -433,7 +676,37 @@ const el = {
   syncState:   $("#syncState"),
   list:        $("#rankList"),
   empty:       $("#emptyState"),
-  copyBtn:     $("#copyBtn"),
+
+  winBtn:      $("#winBtn"),
+  joinBtn:     $("#joinBtn"),
+  winSheet:    $("#winSheet"),
+  winTitle:    $("#winTitle"),
+  winPick:     $("#winPick"),
+  winResult:   $("#winResult"),
+  winText:     $("#winText"),
+  selfList:    $("#selfList"),
+  oppList:     $("#oppList"),
+  winMake:     $("#winMake"),
+  winClose:    $("#winClose"),
+  winCopy:     $("#winCopy"),
+  winBack:     $("#winBack"),
+  joinOpen:    $("#joinOpen"),
+
+  joinSheet:   $("#joinSheet"),
+  joinName:    $("#joinName"),
+  joinErr:     $("#joinErr"),
+  joinMake:    $("#joinMake"),
+  joinCancel:  $("#joinCancel"),
+  joinResult:  $("#joinResult"),
+  joinText:    $("#joinText"),
+  joinCopy:    $("#joinCopy"),
+  joinClose2:  $("#joinClose2"),
+
+  reqSheet:    $("#reqSheet"),
+  reqBox:      $("#reqBox"),
+  reqPass:     $("#reqPass"),
+  reqIgnore:   $("#reqIgnore"),
+  reqClose:    $("#reqClose"),
 
   adminLogin:  $("#adminLogin"),
   adminLoginForm: $("#adminLoginForm"),
@@ -449,15 +722,25 @@ const el = {
 
 /* ---------- 状态 ---------------------------------------------------------- */
 const state = {
-  role: "guest",   // guest | admin
+  role: "guest",
   players: [],
+  season: null,
   updatedAt: 0,
   loaded: false,
-  busy: false
+  dirty: false,
+  flushing: false
 };
 
 let pollTimer = 0;
+let flushTimer = 0;
 let toastTimer = 0;
+let archiving = false;
+let lastArchiveTry = 0;
+
+let selectedSelf = "";
+let selectedOpp = "";
+let pendingReq = null;
+let reqShown = false;
 
 /* ---------- 工具 ---------------------------------------------------------- */
 const clampScore = v => {
@@ -506,11 +789,7 @@ function toast(msg, ms = 2200) {
 function showAlert(msg) { el.alertBanner.textContent = msg; el.alertBanner.hidden = false; }
 function hideAlert() { el.alertBanner.hidden = true; }
 
-function makeErr(code, message) {
-  const e = new Error(message);
-  e.code = code;
-  return e;
-}
+function makeErr(code, message) { const e = new Error(message); e.code = code; return e; }
 
 function b64utf8(str) {
   const bytes = new TextEncoder().encode(str);
@@ -519,7 +798,64 @@ function b64utf8(str) {
   return btoa(bin);
 }
 
-/* ---------- 令牌 ---------------------------------------------------------- */
+function fmtDate(d) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return y + "-" + m + "-" + day;
+}
+
+/* ---------- 赛季 ---------------------------------------------------------- */
+function seasonEndMs(s) {
+  if (!s || !s.end) return 0;
+  const t = new Date(s.end + "T23:59:59+08:00").getTime();
+  return Number.isFinite(t) ? t : 0;
+}
+
+function seasonExpired() {
+  const end = seasonEndMs(state.season);
+  return end > 0 && Date.now() > end;
+}
+
+function newSeason(name) {
+  const start = fmtDate(new Date());
+  return { name: name || "S1", start: start, days: SEASON_DAYS, end: seasonEndFrom(start, SEASON_DAYS) };
+}
+
+/** 从开始日期算起，共 days 天（含当天），返回最后一天的日期 */
+function seasonEndFrom(start, days) {
+  const d = Math.max(1, Math.min(999, Number(days) || SEASON_DAYS));
+  const s = new Date(start + "T00:00:00+08:00");
+  const e = new Date(s.getTime() + (d - 1) * 864e5);
+  return fmtDate(e);
+}
+
+function renderCountdown() {
+  const hasSeason = !!(state.season && state.season.name);
+  const over = hasSeason && seasonExpired();
+
+  if (!hasSeason) {
+    el.cdTitle.textContent = "尚未开启赛季";
+  } else if (over) {
+    el.cdTitle.textContent = state.season.name + " 已结束";
+  } else {
+    el.cdTitle.textContent = state.season.name + " 赛季倒计时";
+  }
+
+  tickCountdown();
+}
+
+function tickCountdown() {
+  const end = seasonEndMs(state.season);
+  const diff = end ? Math.max(0, end - Date.now()) : 0;
+
+  el.cdD.textContent = String(Math.floor(diff / 864e5));
+  el.cdH.textContent = String(Math.floor((diff % 864e5) / 36e5)).padStart(2, "0");
+  el.cdM.textContent = String(Math.floor((diff % 36e5) / 6e4)).padStart(2, "0");
+  el.cdRow.classList.toggle("is-over", diff <= 0);
+}
+
+/* ---------- 本地存储 ------------------------------------------------------ */
 function getToken() {
   try { return localStorage.getItem(TOKEN_KEY) || ""; } catch (_) { return ""; }
 }
@@ -527,61 +863,71 @@ function storeToken(token) {
   try {
     if (token) localStorage.setItem(TOKEN_KEY, token);
     else localStorage.removeItem(TOKEN_KEY);
-  } catch (_) { /* 隐私模式 */ }
+  } catch (_) {}
 }
+function rememberAdmin() {
+  try { localStorage.setItem(ADMIN_KEY, String(Date.now() + ADMIN_DAYS * 864e5)); } catch (_) {}
+}
+function isRememberedAdmin() {
+  try { return Number(localStorage.getItem(ADMIN_KEY) || 0) > Date.now(); } catch (_) { return false; }
+}
+function forgetAdmin() {
+  try { localStorage.removeItem(ADMIN_KEY); } catch (_) {}
+}
+
 function authHeaders(token) {
   const h = { "Accept": "application/vnd.github+json" };
   if (token) h["Authorization"] = "Bearer " + token;
   return h;
 }
 
-/* ---------- 读写 ---------------------------------------------------------- */
+/* ---------- 读 ------------------------------------------------------------ */
 function parsePayload(data) {
-  if (!data) return { updatedAt: 0, players: [] };
-  if (Array.isArray(data)) return { updatedAt: 0, players: normalize(data) };
+  if (!data) return { season: null, updatedAt: 0, players: [] };
+  if (Array.isArray(data)) return { season: null, updatedAt: 0, players: normalize(data) };
   return {
+    season: data.season || null,
     updatedAt: Number(data.updatedAt) || 0,
     players: normalize(Array.isArray(data.players) ? data.players : [])
   };
 }
 
-/** forceFresh=true：走 API（无缓存）；否则走 raw（有 5 分钟缓存，兜底用） */
-async function fetchPlayers(forceFresh) {
-  if (forceFresh) {
+async function readJson(forceFresh, url, api) {
+  if (forceFresh && api) {
     try {
-      const res = await fetch(FILE_API + "?ref=" + encodeURIComponent(GH.branch), {
+      const res = await fetch(api + "?ref=" + encodeURIComponent(GH.branch), {
         headers: { "Accept": "application/vnd.github.raw" },
         cache: "no-store"
       });
-      if (res.status === 404) return { updatedAt: 0, players: [] };
-      if (res.ok) {
-        const text = (await res.text()).trim();
-        return parsePayload(text ? JSON.parse(text) : null);
-      }
-      if (res.status !== 403 && res.status !== 429) {
-        throw makeErr("HTTP", "读取失败 HTTP " + res.status);
-      }
-    } catch (e) {
-      console.warn("[api] 读取失败，改用 raw", e);
-    }
+      if (res.status === 404) return null;
+      if (res.ok) return JSON.parse((await res.text()) || "null");
+    } catch (e) { console.warn("[api] fallback to raw", e); }
   }
-
-  const res = await fetch(RAW_URL, { cache: "no-store" });
-  if (res.status === 404) return { updatedAt: 0, players: [] };
+  const res = await fetch(url, { cache: "no-store" });
+  if (res.status === 404) return null;
   if (!res.ok) throw makeErr("HTTP", "读取失败 HTTP " + res.status);
   const text = (await res.text()).trim();
-  if (!text) return { updatedAt: 0, players: [] };
-  return parsePayload(JSON.parse(text));
+  return text ? JSON.parse(text) : null;
 }
 
-async function pushPlayers(payload) {
+async function fetchPlayers(forceFresh) {
+  return parsePayload(await readJson(forceFresh, RAW_URL, FILE_API));
+}
+
+async function fetchHistory(forceFresh) {
+  const data = await readJson(forceFresh, HIST_RAW, HIST_API);
+  if (!data) return [];
+  return Array.isArray(data.seasons) ? data.seasons : [];
+}
+
+/* ---------- 写 ------------------------------------------------------------ */
+async function putFile(api, payload, message) {
   const token = getToken();
-  if (!token) throw makeErr("NO_TOKEN", "还没有配置 GitHub 写入令牌");
+  if (!token) throw makeErr("NO_TOKEN", "还没有配置写入令牌");
 
   let sha = null;
-  const head = await fetch(FILE_API + "?ref=" + encodeURIComponent(GH.branch), {
-    headers: authHeaders(token),
-    cache: "no-store"
+  const head = await fetch(api + "?ref=" + encodeURIComponent(GH.branch), {
+    headers: authHeaders(token), cache: "no-store"
   });
 
   if (head.ok) {
@@ -595,46 +941,81 @@ async function pushPlayers(payload) {
   }
 
   const body = {
-    message: "更新排行榜 " + new Date().toLocaleString("zh-CN", { hour12: false }),
+    message: message || ("更新 " + new Date().toLocaleString("zh-CN", { hour12: false })),
     content: b64utf8(JSON.stringify(payload)),
     branch: GH.branch
   };
   if (sha) body.sha = sha;
 
-  const res = await fetch(FILE_API, {
+  const res = await fetch(api, {
     method: "PUT",
     headers: Object.assign({ "Content-Type": "application/json" }, authHeaders(token)),
     body: JSON.stringify(body)
   });
 
   if (res.ok) return;
-
-  let detail = "";
-  try { const j = await res.json(); detail = j.message || ""; } catch (_) { /* ignore */ }
-
   if (res.status === 401) throw makeErr("BAD_TOKEN", "令牌无效或已失效");
   if (res.status === 403) throw makeErr("FORBIDDEN", "令牌没有写入权限");
-  if (res.status === 409) throw makeErr("CONFLICT", "数据刚被改过，请再点一次");
-  throw makeErr("HTTP", "写入失败 HTTP " + res.status + (detail ? "：" + detail : ""));
+  if (res.status === 409) throw makeErr("CONFLICT", "数据刚被改过，请重试");
+  throw makeErr("HTTP", "写入失败 HTTP " + res.status);
 }
 
-async function verifyToken(token) {
-  const res = await fetch(REPO_API, { headers: authHeaders(token) });
-  if (res.status === 401) throw makeErr("BAD_TOKEN", "令牌无效或已过期");
-  if (!res.ok) throw makeErr("HTTP", "验证失败 HTTP " + res.status);
-  const info = await res.json();
-  if (!info || !info.permissions || info.permissions.push !== true) {
-    throw makeErr("FORBIDDEN", "令牌没有写入权限");
+async function pushHistory(entry) {
+  const list = await fetchHistory(true);
+  list.push(entry);
+  await putFile(HIST_API, { seasons: list }, "归档赛季 " + entry.name);
+}
+
+function payloadOf() {
+  return { season: state.season, updatedAt: Date.now(), players: state.players.map(p => ({ ...p })) };
+}
+
+/* ---------- 提交（防抖） -------------------------------------------------- */
+function markDirty() {
+  state.dirty = true;
+  clearTimeout(flushTimer);
+  flushTimer = setTimeout(flush, FLUSH_DELAY);
+}
+
+async function flush() {
+  if (state.flushing || !state.dirty) return;
+  state.flushing = true;
+  state.dirty = false;
+  const payload = payloadOf();
+  try {
+    await putFile(FILE_API, payload);
+    state.updatedAt = payload.updatedAt;
+    render();
+  } catch (e) {
+    console.error("[flush]", e);
+    toast(e.message || "保存失败");
+    if (e.code === "BAD_TOKEN" || e.code === "FORBIDDEN" || e.code === "NO_TOKEN") {
+      el.tokenForm.hidden = false;
+    }
+    state.updatedAt = 0;
+    pull(true);
+  } finally {
+    state.flushing = false;
+    if (state.dirty) markDirty();
   }
+}
+
+function localChange(mutator) {
+  const next = mutator(state.players.map(p => ({ ...p })));
+  if (!next) return false;
+  state.players = next;
+  state.updatedAt = Date.now();
+  render();
+  markDirty();
+  return true;
 }
 
 /* ---------- 轮询 ---------------------------------------------------------- */
 function applyPayload(payload) {
-  if (state.updatedAt > 0 && (!payload.updatedAt || payload.updatedAt < state.updatedAt)) {
-    return false;   // 旧快照，丢弃
-  }
+  if (state.updatedAt > 0 && (!payload.updatedAt || payload.updatedAt < state.updatedAt)) return false;
   state.updatedAt = Math.max(state.updatedAt, payload.updatedAt || 0);
   state.players = payload.players;
+  state.season = payload.season;
   state.loaded = true;
   hideAlert();
   render();
@@ -642,8 +1023,11 @@ function applyPayload(payload) {
 }
 
 async function pull(forceFresh) {
+  if (state.dirty) return;
   try {
     applyPayload(await fetchPlayers(forceFresh));
+    maybeShowRequest();
+    maybeArchive();
   } catch (e) {
     console.error("[pull]", e);
     if (!state.loaded) showAlert("读取失败，正在重试…");
@@ -654,30 +1038,76 @@ function startPolling() {
   pull(true);
   pollTimer = setInterval(() => { if (!document.hidden) pull(false); }, POLL_INTERVAL);
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) pull(false);
+    if (document.hidden) { if (state.dirty) flush(); }
+    else pull(false);
   });
+  window.addEventListener("pagehide", () => { if (state.dirty) flush(); });
+}
+
+/* ---------- 赛季归档 ------------------------------------------------------ */
+async function maybeArchive() {
+  if (archiving) return;
+  if (state.role !== "admin") return;
+  if (!seasonExpired()) return;
+  if (!getToken()) return;
+  if (Date.now() - lastArchiveTry < 60000) return;
+  lastArchiveTry = Date.now();
+  archiving = true;
+  try {
+    const snapshot = {
+      name: state.season.name || "S?",
+      start: state.season.start || "",
+      end: state.season.end || "",
+      players: sortedPlayers(state.players).map(p => ({ name: p.name, score: p.score }))
+    };
+    await pushHistory(snapshot);
+
+    const nextName = "S" + ((Number(String(snapshot.name).replace(/\D/g, "")) || 1) + 1);
+    state.season = newSeason(nextName);
+    state.players = state.players.map(p => ({ ...p, score: 0 }));
+    state.dirty = true;
+    render();
+    await flush();
+    toast("赛季已归档，新赛季开始");
+  } catch (e) {
+    console.error("[archive]", e);
+    toast("赛季归档失败：" + (e.message || ""));
+  } finally {
+    archiving = false;
+  }
 }
 
 /* ---------- 渲染 ---------------------------------------------------------- */
 function render() {
   const isAdmin = state.role === "admin";
+  const expired = seasonExpired();
   const players = sortedPlayers(state.players);
 
   el.guestTools.hidden = isAdmin;
   el.adminTools.hidden = !isAdmin;
   el.adminBox.hidden = !isAdmin;
 
+  renderCountdown();
+
   el.syncState.hidden = state.loaded;
   el.empty.hidden = !state.loaded || players.length > 0;
 
-  if (isAdmin) updateTokenStatus();
+  if (isAdmin) {
+    updateTokenStatus();
+    if (document.activeElement !== el.seasonStart) {
+      el.seasonStart.value = (state.season && state.season.start) || fmtDate(new Date());
+    }
+    if (document.activeElement !== el.seasonDays) {
+      el.seasonDays.value = (state.season && state.season.days) || SEASON_DAYS;
+    }
+  }
 
   const frag = document.createDocumentFragment();
-  players.forEach((p, i) => frag.appendChild(buildRow(p, i, isAdmin)));
+  players.forEach((p, i) => frag.appendChild(buildRow(p, i, isAdmin, expired)));
   el.list.replaceChildren(frag);
 }
 
-function buildRow(player, index, isAdmin) {
+function buildRow(player, index, isAdmin, expired) {
   const li = document.createElement("li");
   li.className = "row" + (index < 3 ? " " + RANK_CLASS[index] : "");
   li.dataset.id = player.id;
@@ -694,7 +1124,7 @@ function buildRow(player, index, isAdmin) {
 
   const score = document.createElement("div");
   score.className = "row__score";
-  score.textContent = String(player.score);
+  score.textContent = String(expired ? 0 : player.score);
   const unit = document.createElement("span");
   unit.textContent = "分";
   score.appendChild(unit);
@@ -733,7 +1163,6 @@ function openAdminLogin() {
   el.adminLogin.hidden = false;
   setTimeout(() => el.adminPwd.focus(), 60);
 }
-
 function closeAdminLogin() {
   el.adminLogin.hidden = true;
   el.adminPwd.value = "";
@@ -746,8 +1175,7 @@ el.adminLogin.addEventListener("click", e => { if (e.target === el.adminLogin) c
 
 el.adminLoginForm.addEventListener("submit", e => {
   e.preventDefault();
-  const pwd = el.adminPwd.value;
-  if (pwd !== ADMIN_PASSWORD) {
+  if (el.adminPwd.value !== ADMIN_PASSWORD) {
     el.adminPwdError.textContent = "密码错误";
     el.adminPwd.value = "";
     el.adminPwd.focus();
@@ -755,30 +1183,27 @@ el.adminLoginForm.addEventListener("submit", e => {
   }
   closeAdminLogin();
   state.role = "admin";
+  rememberAdmin();
   render();
   pull(true);
+  maybeShowRequest();
   if (!getToken()) { el.tokenForm.hidden = false; el.tokenInput.focus(); }
   toast("已进入后台", 1200);
 });
 
 el.logoutBtn.addEventListener("click", () => {
   if (!confirm("退出后台？")) return;
+  if (state.dirty) flush();
   state.role = "guest";
+  forgetAdmin();
   el.tokenForm.hidden = true;
   render();
-});
-
-document.addEventListener("keydown", e => {
-  if (e.key === "Escape") {
-    if (!el.adminLogin.hidden) closeAdminLogin();
-    else if (!el.fallback.hidden) el.fallback.hidden = true;
-  }
+  pull(true);
 });
 
 /* ---------- 写入 ---------------------------------------------------------- */
 function canWrite() {
   if (state.role !== "admin") return false;
-  if (state.busy) return false;
   if (!getToken()) {
     toast("请先配置写入令牌");
     el.tokenForm.hidden = false;
@@ -788,28 +1213,17 @@ function canWrite() {
   return true;
 }
 
-async function commit(mutator) {
-  if (state.busy) return false;
-  state.busy = true;
-  document.body.classList.add("is-busy");
-  try {
-    const next = mutator(state.players.map(p => ({ ...p })));
-    if (!next) return false;
-    const payload = { updatedAt: Date.now(), players: next };
-    await pushPlayers(payload);
-    applyPayload(payload);
-    return true;
-  } catch (e) {
-    console.error("[commit]", e);
-    if (e.code === "NO_TOKEN" || e.code === "BAD_TOKEN") {
-      el.tokenForm.hidden = false;
-    }
-    toast(e.message || "保存失败");
-    return false;
-  } finally {
-    state.busy = false;
-    document.body.classList.remove("is-busy");
-  }
+function changeScore(id, delta) {
+  if (!canWrite()) return;
+  const t = state.players.find(p => p.id === id);
+  if (!t) return;
+  if (delta < 0 && t.score <= 0) { toast("已经是 0 分"); return; }
+  localChange(list => {
+    const p = list.find(x => x.id === id);
+    if (!p) return null;
+    p.score = clampScore(p.score + delta);
+    return list;
+  });
 }
 
 el.list.addEventListener("click", e => {
@@ -821,44 +1235,310 @@ el.list.addEventListener("click", e => {
   else if (act === "del") removePlayer(id);
 });
 
-async function changeScore(id, delta) {
-  if (!canWrite()) return;
-  const target = state.players.find(p => p.id === id);
-  if (!target) return;
-  if (delta < 0 && target.score <= 0) { toast("已经是 0 分"); return; }
-
-  await commit(list => {
-    const p = list.find(x => x.id === id);
-    if (!p) return null;
-    p.score = clampScore(p.score + delta);
-    return list;
-  });
-}
-
-async function removePlayer(id) {
+function removePlayer(id) {
   if (!canWrite()) return;
   const p = state.players.find(x => x.id === id);
   if (!p) return;
   if (!confirm("删除「" + p.name + "」？")) return;
-  const ok = await commit(list => list.filter(x => x.id !== id));
-  if (ok) toast("已删除");
+  localChange(list => list.filter(x => x.id !== id));
 }
 
-el.addForm.addEventListener("submit", async e => {
+el.addForm.addEventListener("submit", e => {
   e.preventDefault();
   if (!canWrite()) return;
-
   const name = el.addInput.value.trim().replace(/\s+/g, " ");
   if (!name) return;
   if ([...name].length > MAX_NAME_LEN) { toast("名字太长"); return; }
   if (state.players.some(p => p.name === name)) { toast("已有同名玩家"); return; }
-
-  const ok = await commit(list => {
+  localChange(list => {
     list.push({ id: uid(), name, score: 0, createdAt: Date.now() });
     return list;
   });
-  if (ok) { el.addInput.value = ""; toast("已添加"); }
+  el.addInput.value = "";
+  toast("已添加");
 });
+
+/* ---------- 赛季设置 ------------------------------------------------------ */
+el.seasonSave.addEventListener("click", () => {
+  if (!canWrite()) return;
+  const start = el.seasonStart.value || fmtDate(new Date());
+  const days = Math.max(1, Math.min(999, Number(el.seasonDays.value) || SEASON_DAYS));
+  const name = (state.season && state.season.name) || "S1";
+
+  state.season = { name, start, days, end: seasonEndFrom(start, days) };
+  render();
+  markDirty();
+
+  toast("赛季已保存：" + start + " 起 " + days + " 天");
+});
+
+el.seasonClose.addEventListener("click", async () => {
+  if (!canWrite()) return;
+  if (!confirm("立即结束本赛季并归档？分数会清零。")) return;
+  if (!state.season) { state.season = newSeason("S1"); }
+  state.season.end = fmtDate(new Date(Date.now() - 864e5));
+  render();
+  markDirty();
+  await flush();
+  await maybeArchive();
+});
+
+/* ---------- 我赢了 -------------------------------------------------------- */
+function openWinSheet() {
+  selectedSelf = "";
+  selectedOpp = "";
+  el.winPick.hidden = false;
+  el.winResult.hidden = true;
+  el.winTitle.textContent = "谁赢了这局？";
+  renderPickers();
+  el.winSheet.hidden = false;
+}
+
+function closeWinSheet() {
+  el.winSheet.hidden = true;
+}
+
+function renderPickers() {
+  const players = sortedPlayers(state.players);
+  el.selfList.replaceChildren(...players.map(p => pickBtn(p, selectedSelf === p.id, "self")));
+  el.oppList.replaceChildren(...players
+    .filter(p => p.id !== selectedSelf)
+    .map(p => pickBtn(p, selectedOpp === p.id, "opp")));
+}
+
+function pickBtn(p, on, kind) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.dataset.pick = kind;
+  b.dataset.id = p.id;
+  b.textContent = p.name;
+  b.setAttribute("aria-pressed", String(on));
+  return b;
+}
+
+el.winBtn.addEventListener("click", openWinSheet);
+el.joinBtn.addEventListener("click", openJoinSheet);
+el.winClose.addEventListener("click", closeWinSheet);
+el.winSheet.addEventListener("click", e => { if (e.target === el.winSheet) closeWinSheet(); });
+
+el.selfList.addEventListener("click", e => {
+  const b = e.target.closest("button[data-pick]");
+  if (!b) return;
+  selectedSelf = b.dataset.id;
+  if (selectedOpp === selectedSelf) selectedOpp = "";
+  renderPickers();
+});
+
+el.oppList.addEventListener("click", e => {
+  const b = e.target.closest("button[data-pick]");
+  if (!b) return;
+  selectedOpp = b.dataset.id;
+  renderPickers();
+});
+
+el.winMake.addEventListener("click", () => {
+  if (!selectedSelf || !selectedOpp) { toast("先选自己，再选对手"); return; }
+  const self = state.players.find(p => p.id === selectedSelf);
+  const opp = state.players.find(p => p.id === selectedOpp);
+  if (!self || !opp) return;
+
+  const base = location.origin + location.pathname;
+  const link = base + "?win=" + encodeURIComponent(self.id) + "&lose=" + encodeURIComponent(opp.id) + "&t=" + Date.now();
+  const text = self.name + " 赢了 " + opp.name + "（申请 +1）\n请群主点这里确认：\n" + link;
+
+  el.winText.textContent = text;
+  el.winPick.hidden = true;
+  el.winResult.hidden = false;
+  el.winText.dataset.link = link;
+});
+
+el.winBack.addEventListener("click", () => {
+  el.winPick.hidden = false;
+  el.winResult.hidden = true;
+});
+
+el.winCopy.addEventListener("click", async () => {
+  const text = el.winText.textContent;
+  if (await copyText(text)) { toast("已复制，发到群里就行"); closeWinSheet(); }
+  else showFallback(text);
+});
+
+/* ---------- 申请入榜 ------------------------------------------------------ */
+function openJoinSheet() {
+  el.joinName.value = "";
+  el.joinErr.textContent = "";
+  el.joinResult.hidden = true;
+  el.joinSheet.hidden = false;
+  setTimeout(() => el.joinName.focus(), 60);
+}
+
+el.joinOpen.addEventListener("click", openJoinSheet);
+el.joinCancel.addEventListener("click", () => { el.joinSheet.hidden = true; });
+el.joinSheet.addEventListener("click", e => { if (e.target === el.joinSheet) el.joinSheet.hidden = true; });
+el.joinClose2.addEventListener("click", () => { el.joinSheet.hidden = true; });
+
+el.joinMake.addEventListener("click", () => {
+  const name = el.joinName.value.trim().replace(/\s+/g, " ");
+  if (!name) { el.joinErr.textContent = "请输入名字"; return; }
+  if ([...name].length > MAX_NAME_LEN) { el.joinErr.textContent = "名字太长"; return; }
+  if (state.players.some(p => p.name === name)) { el.joinErr.textContent = "榜上已经有这个名字了"; return; }
+
+  const base = location.origin + location.pathname;
+  const link = base + "?join=" + encodeURIComponent(name) + "&t=" + Date.now();
+  const text = name + " 申请入榜\n请群主点这里确认：\n" + link;
+
+  el.joinErr.textContent = "";
+  el.joinText.textContent = text;
+  el.joinResult.hidden = false;
+});
+
+el.joinCopy.addEventListener("click", async () => {
+  const text = el.joinText.textContent;
+  if (await copyText(text)) { toast("已复制，发到群里就行"); el.joinSheet.hidden = true; }
+  else showFallback(text);
+});
+
+/* ---------- 群主审核 ------------------------------------------------------ */
+function parseRequest() {
+  const p = new URLSearchParams(location.search);
+  const win = p.get("win"), lose = p.get("lose"), join = p.get("join");
+  if (win && lose) return { type: "win", winId: win, loseId: lose };
+  if (join) return { type: "join", name: join };
+  return null;
+}
+
+function clearRequestUrl() {
+  try { history.replaceState(null, "", location.pathname); } catch (_) {}
+}
+
+function maybeShowRequest() {
+  if (!pendingReq || reqShown) return;
+  if (!state.loaded) return;
+  if (state.role !== "admin") {
+    showAlert("这是一条给群主的申请链接，请群主登录后处理。");
+    return;
+  }
+  reqShown = true;
+  openRequestSheet();
+}
+
+function openRequestSheet() {
+  const req = pendingReq;
+  if (!req) return;
+
+  el.reqBox.replaceChildren();
+  if (req.type === "win") {
+    const w = state.players.find(p => p.id === req.winId);
+    const l = state.players.find(p => p.id === req.loseId);
+    const line1 = document.createElement("div");
+    line1.innerHTML = "<b>" + (w ? escapeHtml(w.name) : "未知玩家") + "</b> 申请 +1";
+    const line2 = document.createElement("div");
+    line2.className = "muted";
+    line2.textContent = "对手：" + (l ? l.name : "未知玩家");
+    el.reqBox.append(line1, line2);
+    el.reqPass.disabled = !w;
+  } else {
+    const line1 = document.createElement("div");
+    line1.innerHTML = "<b>" + escapeHtml(req.name) + "</b> 申请入榜";
+    const line2 = document.createElement("div");
+    line2.className = "muted";
+    line2.textContent = state.players.some(p => p.name === req.name) ? "榜上已有同名玩家" : "通过后会加入榜单（0 分）";
+    el.reqBox.append(line1, line2);
+    el.reqPass.disabled = state.players.some(p => p.name === req.name);
+  }
+
+  el.reqSheet.hidden = false;
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+el.reqClose.addEventListener("click", () => {
+  el.reqSheet.hidden = true;
+  clearRequestUrl();
+  pendingReq = null;
+});
+
+el.reqIgnore.addEventListener("click", () => {
+  el.reqSheet.hidden = true;
+  clearRequestUrl();
+  pendingReq = null;
+  toast("已忽略");
+});
+
+el.reqPass.addEventListener("click", () => {
+  if (!canWrite()) return;
+  const req = pendingReq;
+  if (!req) return;
+
+  if (req.type === "win") {
+    const w = state.players.find(p => p.id === req.winId);
+    if (!w) { toast("找不到这个玩家"); return; }
+    localChange(list => {
+      const p = list.find(x => x.id === req.winId);
+      if (!p) return null;
+      p.score = clampScore(p.score + 1);
+      return list;
+    });
+    toast(w.name + " +1");
+  } else {
+    if (state.players.some(p => p.name === req.name)) { toast("已有同名玩家"); return; }
+    localChange(list => {
+      list.push({ id: uid(), name: req.name, score: 0, createdAt: Date.now() });
+      return list;
+    });
+    toast("已加入：" + req.name);
+  }
+
+  el.reqSheet.hidden = true;
+  clearRequestUrl();
+  pendingReq = null;
+});
+
+/* ---------- 历史 ---------------------------------------------------------- */
+el.historyBtn.addEventListener("click", async () => {
+  el.histSheet.hidden = false;
+  el.histList.replaceChildren(loadingNode("读取中…"));
+  try {
+    const seasons = await fetchHistory(true);
+    el.histList.replaceChildren();
+    if (!seasons.length) {
+      el.histList.append(loadingNode("还没有历史赛季"));
+      return;
+    }
+    seasons.slice().reverse().forEach(s => {
+      const item = document.createElement("div");
+      item.className = "hist__item";
+      const nm = document.createElement("div");
+      nm.className = "hist__name";
+      nm.textContent = s.name || "未命名赛季";
+      const meta = document.createElement("div");
+      meta.className = "hist__meta";
+      meta.textContent = (s.start || "?") + " ~ " + (s.end || "?");
+      const top = document.createElement("div");
+      top.className = "hist__top";
+      (s.players || []).slice(0, 5).forEach((p, i) => {
+        top.append(document.createTextNode((MEDALS[i] ? MEDALS[i] + " " : (i + 1) + ". ") + p.name + " —— " + p.score + "分"));
+        top.append(document.createElement("br"));
+      });
+      item.append(nm, meta, top);
+      el.histList.append(item);
+    });
+  } catch (e) {
+    el.histList.replaceChildren(loadingNode("读取失败：" + (e.message || "")));
+  }
+});
+
+el.histClose.addEventListener("click", () => { el.histSheet.hidden = true; });
+el.histSheet.addEventListener("click", e => { if (e.target === el.histSheet) el.histSheet.hidden = true; });
+
+function loadingNode(text) {
+  const d = document.createElement("div");
+  d.className = "hist__empty";
+  d.textContent = text;
+  return d;
+}
 
 /* ---------- 写入权限 UI --------------------------------------------------- */
 function updateTokenStatus() {
@@ -878,7 +1558,6 @@ el.tokenEditBtn.addEventListener("click", () => {
   el.tokenForm.hidden = !el.tokenForm.hidden;
   if (!el.tokenForm.hidden) el.tokenInput.focus();
 });
-
 el.tokenCancelBtn.addEventListener("click", () => { el.tokenForm.hidden = true; });
 
 el.tokenSaveBtn.addEventListener("click", async () => {
@@ -889,7 +1568,11 @@ el.tokenSaveBtn.addEventListener("click", async () => {
   el.tokenSaveBtn.disabled = true;
   el.tokenSaveBtn.textContent = "…";
   try {
-    await verifyToken(token);
+    const res = await fetch(REPO_API, { headers: authHeaders(token) });
+    if (res.status === 401) throw new Error("令牌无效或已过期");
+    if (!res.ok) throw new Error("验证失败 HTTP " + res.status);
+    const info = await res.json();
+    if (!info.permissions || info.permissions.push !== true) throw new Error("令牌没有写入权限");
     storeToken(token);
     el.tokenInput.value = "";
     el.tokenForm.hidden = true;
@@ -903,29 +1586,30 @@ el.tokenSaveBtn.addEventListener("click", async () => {
   }
 });
 
-/* ---------- 刷新 ---------------------------------------------------------- */
+/* ---------- 刷新 / 复制 --------------------------------------------------- */
 el.refreshBtn.addEventListener("click", async () => {
+  if (state.dirty) await flush();
   el.refreshBtn.disabled = true;
   await pull(true);
   el.refreshBtn.disabled = false;
   toast("已刷新", 1200);
 });
 
-/* ---------- 复制 ---------------------------------------------------------- */
 function buildRankText() {
   const players = sortedPlayers(state.players);
   const now = new Date();
   const lines = [
     "【街霸6 单挑王排行榜】",
-    "更新日期：" + now.getFullYear() + "年" + (now.getMonth() + 1) + "月" + now.getDate() + "日"
+    (state.season && state.season.name ? state.season.name + " · " : "") +
+      "更新：" + now.getFullYear() + "年" + (now.getMonth() + 1) + "月" + now.getDate() + "日"
   ];
 
-  if (players.length === 0) {
+  if (!players.length) {
     lines.push("（暂无数据）");
   } else {
     players.forEach((p, i) => {
       const head = i < 3 ? MEDALS[i] + " " : (i + 1) + ". ";
-      lines.push(head + p.name + " —— " + p.score + "分");
+      lines.push(head + p.name + " —— " + (seasonExpired() ? 0 : p.score) + "分");
     });
   }
 
@@ -933,14 +1617,13 @@ function buildRankText() {
   return lines.join("\n");
 }
 
-async function copyToClipboard(text) {
+async function copyText(text) {
   try {
     if (navigator.clipboard && window.isSecureContext) {
       await navigator.clipboard.writeText(text);
       return true;
     }
   } catch (e) { console.warn("[copy]", e); }
-
   try {
     const ta = document.createElement("textarea");
     ta.value = text;
@@ -956,22 +1639,29 @@ async function copyToClipboard(text) {
   } catch (e) { return false; }
 }
 
-el.copyBtn.addEventListener("click", async () => {
+async function doCopyRank() {
   const text = buildRankText();
-  if (await copyToClipboard(text)) {
-    toast("已复制");
-  } else {
-    el.fallbackText.value = text;
-    el.fallback.hidden = false;
-    setTimeout(() => { el.fallbackText.focus(); el.fallbackText.select(); }, 60);
-  }
-});
+  if (await copyText(text)) toast("已复制排行榜");
+  else showFallback(text);
+}
 
+el.copyBtn.addEventListener("click", doCopyRank);
+el.copyBtn2.addEventListener("click", doCopyRank);
+
+function showFallback(text) {
+  el.fallbackText.value = text;
+  el.fallback.hidden = false;
+  setTimeout(() => { el.fallbackText.focus(); el.fallbackText.select(); }, 60);
+}
 el.fallbackClose.addEventListener("click", () => { el.fallback.hidden = true; });
 
 /* ---------- 启动 ---------------------------------------------------------- */
+pendingReq = parseRequest();
+if (isRememberedAdmin()) state.role = "admin";
 render();
 startPolling();
+setInterval(tickCountdown, 1000);
+if (state.role === "admin" && !getToken()) el.tokenForm.hidden = false;
 </script>
 </body>
 </html>
